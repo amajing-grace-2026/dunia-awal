@@ -1,7 +1,7 @@
 // ===== Dunia Awal — renderer GPU (WebGL2). CPU hanya mengirim posisi; semua piksel dihitung kartu grafis. =====
 'use strict';
 
-const TILT = 0.8;        // dunia dilihat agak miring (2,5D)
+const TILT = 0.8;        // kemiringan bawaan (sin sudut kamera), juga dipakai kanvas cadangan
 const ELEV = 190;        // tinggi puncak gunung (satuan dunia)
 const HN = 400;          // resolusi peta tinggi
 const elevOf = h => { const t = clamp((h - 0.44) / 0.56, 0, 1); return ELEV * t * Math.sqrt(t); };
@@ -15,6 +15,12 @@ function elevAt(x, y) {
   return elevOf(GLR.hmap[j * HN + i]);
 }
 
+const GL_ROT = `uniform vec4 uCam; // cos arah, sin arah, sin sudut, skala tinggi
+vec2 vrot(vec2 p){ return vec2(p.x*uCam.x-p.y*uCam.y,p.x*uCam.y+p.y*uCam.x); }   // dunia -> arah kamera
+vec2 vinv(vec2 p){ return vec2(p.x*uCam.x+p.y*uCam.y,-p.x*uCam.y+p.y*uCam.x); }  // kebalikannya
+#define TL uCam.z
+#define VZ uCam.w
+`;
 const GL_NOISE = `
 uniform sampler2D uNoise;
 float nz(vec2 p){ return texture(uNoise,p).r; }
@@ -36,10 +42,10 @@ uniform vec4 uView;           // ox, oy, sc, sy (piksel, y ke bawah)
 uniform vec2 uRes, uWind, uFall;
 uniform vec3 uSun, uSunC, uAmb, uSkyA, uSkyB, uMoonP, uSunP;
 uniform vec4 uSea;            // bobot musim
-uniform float uT, uSnow, uDry, uCloud, uDay, uR, uSteps, uWet, uK;
+uniform float uT, uSnow, uDry, uCloud, uDay, uR, uSteps, uWet, uMaxE, uYaw;
 out vec4 o;
+${GL_ROT}
 ${GL_NOISE}
-const float TL=${TILT.toFixed(2)};
 vec4 hs(vec2 p){ return texture(uH,(p+uR)/(2.*uR)); }     // rgb: normal, a: tinggi
 float el(float h){ float t=clamp((h-.44)/.56,0.,1.); return ${ELEV.toFixed(1)}*t*sqrt(t); }
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -49,7 +55,7 @@ vec3 sky(vec2 f, vec2 q){
   vec3 c=mix(uSkyA,uSkyB,smoothstep(.0,1.,u.y*.75+d*.45));
   float night=1.-uDay;
   if(night>.02){
-    vec2 s=f/max(2.,uRes.y/420.); vec2 id=floor(s/9.); float h=hash(id);
+    vec2 s=(f+vec2(uYaw*uRes.y*.55,TL*uRes.y*.5))/max(2.,uRes.y/420.); vec2 id=floor(s/9.); float h=hash(id);
     vec2 cp=(id+.2+.6*vec2(hash(id+7.),hash(id+13.)))*9.;
     float st=step(.80,h)*smoothstep(1.25,.0,length(s-cp))*(.55+.45*sin(uT*(1.+h*3.)+h*90.));
     float neb=smoothstep(.45,.8,nz(u*vec2(.7,.5)+.1))*.5;
@@ -59,7 +65,7 @@ vec3 sky(vec2 f, vec2 q){
   c+=uSunP.z*(vec3(1.,.93,.7)*smoothstep(62.,52.,sd)+vec3(1.,.72,.36)*.55*exp(-sd/170.));
   float mo=smoothstep(46.,42.,md)*uMoonP.z; c=mix(c,vec3(.93,.95,1.)*(.82+.25*nz((q-uMoonP.xy)/190.)),mo); c+=uMoonP.z*vec3(.35,.45,.8)*.35*exp(-md/110.);
   // lautan awan di bawah pulau
-  vec2 w=vec2(u.x*uRes.x/uRes.y*.55+uWind.x*.00004,u.y*1.3);
+  vec2 w=vec2(u.x*uRes.x/uRes.y*.55+uWind.x*.00004+uYaw*.35,u.y*1.3);
   float cl=nz(w)*.6+nz(w*2.3+.4)*.4; cl=smoothstep(.40,.72,cl+(u.y-.62)*.55);
   return mix(c,mix(vec3(.10,.12,.22),vec3(.93,.96,1.),uDay)*mix(.75,1.,cl),cl*.62*smoothstep(.25,.95,u.y));
 }
@@ -71,19 +77,19 @@ void main(){
   // telusuri dari depan ke belakang: gunung menutupi yang di belakangnya
   float hit=0.; vec2 p=vec2(q.x,q.y/TL); vec4 H=vec4(0.);
   if(abs(q.x)<R){
-    float hw=sqrt(R*R-q.x*q.x), y1=min(q.y/TL+${ELEV.toFixed(1)}/TL,hw), y0=max(q.y/TL,-hw);
+    float hw=sqrt(R*R-q.x*q.x), y1=min((q.y+uMaxE*VZ)/TL,hw), y0=max(q.y/TL,-hw);
     if(y1>=y0){
       float st=(y1-y0)/uSteps, y=y1, prev=y1; float dP=1e3;
       for(int i=0;i<=int(uSteps);i++){
-        vec4 hh=hs(vec2(q.x,y)); float dd=y*TL-el(hh.a)-q.y;      // <=0: permukaan setinggi/lebih tinggi dari sinar
-        if(dd<=.0){ float a=y,b=prev; for(int k=0;k<5;k++){ float m=(a+b)*.5; if(m*TL-el(hs(vec2(q.x,m)).a)-q.y<=0.) a=m; else b=m; } y=a; hit=1.; break; }
+        float dd=y*TL-el(hs(vinv(vec2(q.x,y))).a)*VZ-q.y;      // <=0: permukaan setinggi/lebih tinggi dari sinar
+        if(dd<=.0){ float a=y,b=prev; for(int k=0;k<5;k++){ float m=(a+b)*.5; if(m*TL-el(hs(vinv(vec2(q.x,m))).a)*VZ-q.y<=0.) a=m; else b=m; } y=a; hit=1.; break; }
         prev=y; y-=st;
       }
       if(hit<.5 && q.y/TL>=-hw && q.y/TL<=hw){ y=q.y/TL; hit=1.; }
       p=vec2(q.x,y);
     }
   }
-  vec3 c;
+  vec3 c; float vy=p.y; p=vinv(p);                      // p kini titik dunia, vy kedalaman dari kamera
   if(hit>.5){
     H=hs(p); float h=H.a; vec2 uv=(p+R)/(2.*R);
     float n1=nz(p/240.), n2=texture(uNoise,p/137.).g, n3=texture(uNoise,mat2(.8,.6,-.6,.8)*p/71.).r, n4=texture(uNoise,mat2(.6,-.8,.8,.6)*p/47.).g;
@@ -121,23 +127,23 @@ void main(){
       vec2 r1=texture(uNoise,p/70.+vec2(uT*.011,uT*.017)).rg-.5, r2=texture(uNoise,p/31.-vec2(uT*.019,uT*.008)).gr-.5;
       float cal=smoothstep(.35,2.2,uView.z); vec3 wn=normalize(vec3((r1+r2)*mix(.35,.75,cal),1.));
       vec3 wc=mix(vec3(.22,.62,.66),vec3(.05,.25,.47),deep); wc=mix(wc,uSkyA*.9+.06,.28+.25*(1.-wn.z));
-      float sp=pow(max(0.,dot(normalize(uSun+vec3(0.,.45,1.)),wn)),70.);
+      float sp=pow(max(0.,dot(normalize(uSun+vec3(vinv(vec2(0.,.45)),1.)),wn)),70.);
       wc*=uAmb+uSunC*.82*cs; wc+=sp*uSunC*.5*cs*(.25+.75*cal); wc=mix(vec3(dot(wc,vec3(.3,.59,.11))),wc,.62+.38*uDay);
       float foam=smoothstep(.62,.50,wv+.05*sin(uT*1.3+n1*22.)+.08*(n3-.5))*smoothstep(.36,.46,wv); wc=mix(wc,vec3(.95,.99,1.)*L,foam*.55);
       float ice=uSnow*smoothstep(.35,.6,n2+(.9-wv)*.4); wc=mix(wc,vec3(.80,.90,.97)*L,ice*.75);
       c=mix(c,wc,w);
     }
     float e=length(p)/R; c*=1.-.30*smoothstep(.985,1.,e);
-    gl_FragDepth=clamp(.5-p.y/2800.,0.,1.);
+    gl_FragDepth=clamp(.5-vy/2800.,0.,1.);
   } else {
     c=sky(f,q);
     if(abs(q.x)<R){
-      float hw=sqrt(R*R-q.x*q.x), d=q.y-TL*hw, k=q.x/R;
+      float hw=sqrt(R*R-q.x*q.x), d=(q.y-TL*hw)/VZ, k=q.x/R; vec2 rim=vinv(vec2(q.x,hw)); float ar=atan(rim.y,rim.x)/6.2831853;
       if(d>0.){
-        float a1=nz(vec2(q.x/900.,.3)), a2=nz(vec2(q.x/210.,.7)), a3=nz(vec2(q.x/70.,.1));
+        float a1=textureLod(uNoise,vec2(ar*7.,.3),0.).r, a2=textureLod(uNoise,vec2(ar*30.,.7),0.).r, a3=textureLod(uNoise,vec2(ar*90.,.1),0.).r;
         float dep=pow(max(0.,1.-k*k),.75)*(95.+330.*a1)+(a2-.5)*150.*(1.-k*k)+a3*26.;
         if(d<dep){
-          float n=nz(vec2(q.x/190.,q.y/260.)), nn=texture(uNoise,vec2(q.x/60.,q.y/85.)).g;
+          float n=textureLod(uNoise,vec2(ar*33.,d/260.),0.).r, nn=textureLod(uNoise,vec2(ar*100.,d/85.),clamp(1.5-log2(max(.2,uView.z)),0.,5.)).g;
           float ly=.5+.5*sin(d*.10+n*11.);
           vec3 r=mix(vec3(.29,.21,.17),vec3(.52,.41,.32),ly*.4+nn*.6); r=mix(r,vec3(.33,.31,.36),smoothstep(60.,240.,d));
           r=mix(vec3(.36,.24,.14)*(.7+.6*nn),r,smoothstep(8.,26.,d+n*12.));
@@ -148,7 +154,7 @@ void main(){
         }
       }
       // air terjun di tempat sungai keluar dari dunia
-      if(uFall.y>0.&&d>-3.){ float fw=17.+d*.035, x=abs(q.x-uFall.x+sin(d*.02+uT)*1.5);
+      vec2 fl=vrot(uFall); if(fl.y>0.&&d>-3.){ float fw=17.+d*.035, x=abs(q.x-fl.x+sin(d*.02+uT)*1.5);
         float str=texture(uNoise,vec2(q.x/26.,d/260.-uT*.55)).g; float al=smoothstep(fw,fw*.45,x)*(1.-smoothstep(230.,620.,d));
         c=mix(c,mix(vec3(.45,.75,.90),vec3(1.),smoothstep(.35,.7,str))*(uAmb+uSunC*.8),al*(.65+.35*str)); }
     }
@@ -164,19 +170,20 @@ layout(location=1) in vec4 a1;   // sel, balik, goyang, putar
 layout(location=2) in vec4 a2;   // warna kain/tint, a=pancaran
 layout(location=3) in vec4 a3;   // kulit, a=1 berarti sprite manusia
 uniform sampler2D uH; uniform vec4 uView; uniform vec2 uRes; uniform vec3 uSun; uniform float uT,uR,uWindS; uniform int uMode;
+${GL_ROT}
 out vec2 vUv; out vec4 vT; out vec4 vS; out float vY;
 float el(vec2 p){ float h=texture(uH,(p+uR)/(2.*uR)).a; float t=clamp((h-.44)/.56,0.,1.); return ${ELEV.toFixed(1)}*t*sqrt(t); }
 void main(){
   vec2 c=vec2((gl_VertexID==1||gl_VertexID==2||gl_VertexID==4)?1.:0.,(gl_VertexID==2||gl_VertexID==4||gl_VertexID==5)?1.:0.); // y=0 atas
-  float cr=cos(a1.w), sr=sin(a1.w); vec2 s; vec2 g=a0.xy; float dz=1.5;
-  if(uMode==1){ vec2 l=(c-.5)*vec2(a0.w,a0.z); g+=vec2(l.x*cr-l.y*sr,l.x*sr+l.y*cr); s=vec2(uView.x+g.x*uView.z,uView.y+g.y*uView.w-el(g)*uView.z); dz=7.; }
+  float cr=cos(a1.w), sr=sin(a1.w); vec2 s; vec2 g=vrot(a0.xy); float dz=1.5, H=clamp(VZ,.72,1.08);
+  if(uMode==1){ vec2 l=(c-.5)*vec2(a0.w,a0.z); vec2 gw=a0.xy+vec2(l.x*cr-l.y*sr,l.x*sr+l.y*cr); g=vrot(gw); s=vec2(uView.x+g.x*uView.z,uView.y+g.y*uView.w-el(gw)*VZ*uView.z); dz=7.; }
   else {
     float up=.96-c.y, x=(c.x-.5)*a0.z; float sw=a1.z*sin(uT*(1.4+uWindS*.12)+a0.x*.05+a0.y*.03)*(.02+uWindS*.0045)*max(0.,up)*a0.z;
-    if(uMode==2){ float hgt=max(0.,up)*a0.z; vec2 d=-uSun.xy/max(.38,uSun.z)*.62; g+=vec2(x+sw+d.x*hgt,(up<0.?-up*a0.z*.3:0.)+d.y*hgt); s=vec2(uView.x+g.x*uView.z,uView.y+g.y*uView.w-el(a0.xy)*uView.z); dz=6.; }
+    if(uMode==2){ float hgt=max(0.,up)*a0.z; vec2 d=vrot(-uSun.xy)/max(.38,uSun.z)*.62; g+=vec2(x+sw+d.x*hgt,(up<0.?-up*a0.z*.3:0.)+d.y*hgt); s=vec2(uView.x+g.x*uView.z,uView.y+g.y*uView.w-el(a0.xy)*VZ*uView.z); dz=6.; }
     else { vec2 l=a1.w!=0.?vec2(x*cr-(c.y-.5)*a0.z*sr,x*sr+(c.y-.5)*a0.z*cr-.46*a0.z):vec2(x+sw,-up*a0.z);
-      s=vec2(uView.x+(g.x+l.x)*uView.z,uView.y+g.y*uView.w+(l.y-a0.w-el(a0.xy))*uView.z); }
+      s=vec2(uView.x+(g.x+l.x)*uView.z,uView.y+g.y*uView.w+((l.y-a0.w)*H-el(a0.xy)*VZ)*uView.z); }
   }
-  float dep=clamp(.5-(a0.y+dz)/2800.,.0,1.); if(uMode==1) dep=clamp(.5-(g.y+dz)/2800.,0.,1.);
+  float dep=clamp(.5-((uMode==1?g.y:vrot(a0.xy).y)+dz)/2800.,.0,1.);
   gl_Position=vec4(s.x/uRes.x*2.-1.,1.-s.y/uRes.y*2.,dep*2.-1.,1.);
   vec2 t=vec2(a1.y<0.?1.-c.x:c.x,c.y); float per=16.; float ci=floor(a1.x+.5);
   vUv=(vec2(mod(ci,per),floor(ci/per))+.012+t*.976)/per; vT=a2; vS=a3; vY=c.y;
@@ -202,13 +209,14 @@ const FS_OVER = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform vec4 uView; uniform vec2 uRes,uWind; uniform vec3 uAmb,uSunC,uSun; uniform float uR,uCloud,uFade,uRain,uSnowF,uT,uDay,uFlash,uLean;
 out vec4 o;
+${GL_ROT}
 ${GL_NOISE}
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 void main(){
   vec2 f=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y);
   vec4 c=vec4(0.);
   if(uFade>.01){
-    vec2 p=vec2(f.x-uView.x,f.y-uView.y+250.*uView.z)/uView.zw; float e=length(p)/uR;
+    vec2 p=vinv(vec2(f.x-uView.x,f.y-uView.y+250.*VZ*uView.z)/uView.zw); float e=length(p)/uR;
     if(e<1.12){ float d=cloudAt(p,uWind,uCloud); if(d>.004){ float d2=cloudAt(p+vec2(-26.,-34.),uWind,uCloud);
       float lit=clamp(.80+(d-d2)*.55,.45,1.12); vec3 cc=mix(vec3(1.),vec3(.60,.63,.70),smoothstep(.62,1.,uCloud))*lit;
       float a=d*uFade*.86*smoothstep(1.12,.9,e); c=vec4(cc*(uAmb*.9+uSunC*.62)*a,a); } }
@@ -289,7 +297,7 @@ function glWorld() {
   const at = (x, y) => src[clamp(y, 0, n - 1) * n + clamp(x, 0, n - 1)];
   const H = new Float32Array(HN * HN), bs = t => [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6];
   for (let j = 0; j < HN; j++) { const fy = (j + 0.5) / HN * n - 0.5, iy = Math.floor(fy), by = bs(fy - iy); for (let i = 0; i < HN; i++) { const fx = (i + 0.5) / HN * n - 0.5, ix = Math.floor(fx), bx = bs(fx - ix); let v = 0; for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) v += at(ix + a - 1, iy + b - 1) * bx[a] * by[b]; H[j * HN + i] = v; } }
-  G.hmap = H;
+  G.hmap = H; { let m = 0; for (const v of H) if (v > m) m = v; G.maxE = elevOf(m) + 2; }
   const d = new Float32Array(HN * HN * 4), cs = 2 * R / HN, hh = (i, j) => { const v = H[clamp(j, 0, HN - 1) * HN + clamp(i, 0, HN - 1)]; return elevOf(v) + v * 130; };
   for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) { const dx = (hh(i + 1, j) - hh(i - 1, j)) / (2 * cs), dy = (hh(i, j + 1) - hh(i, j - 1)) / (2 * cs), l = Math.hypot(dx, dy, 1), o = (j * HN + i) * 4; d[o] = -dx / l; d[o + 1] = -dy / l; d[o + 2] = 1 / l; d[o + 3] = H[j * HN + i]; }
   const mk = (k, fn) => { if (!G.tex[k]) G.tex[k] = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, G.tex[k]); fn(); texp(gl, gl.CLAMP_TO_EDGE, false); };
@@ -365,10 +373,10 @@ function glEntities(k, zf, dt, night, moving) {
     if (has('pemakaman')) put('makam', 40, -30, 15);
     if (has('lumbung') && v.fieldSpots.length) put('lumbung', -40, 14, 21);
     if (has('kincir') && v.waterSpot) b.add(v.waterSpot.x, v.waterSpot.y, 23 * ks, 0, id.kincir, 1, 0, 0, WHITE, 0);
-    if (has('kincir_angin')) { put('kincir_angin', 46, 26, 27); b.add(v.x + 46 * ks, v.y + 26.4 * ks, 27 * ks, 9 * ks, id.baling, 1, 0, t * (0.6 + S.weather.windS * 0.12) + v.id, WHITE, 0); }
+    if (has('kincir_angin')) { put('kincir_angin', 46, 26, 27); b.add(v.x + 46 * ks + CAMV.s * 0.5 * ks, v.y + 26 * ks + CAMV.c * 0.5 * ks, 27 * ks, 9 * ks, id.baling, 1, 0, t * (0.6 + S.weather.windS * 0.12) + v.id, WHITE, 0); }
     if (has('hukum') && v.pop > 20) put('balai', 20, 18, 27);
     if (has('cetak') && v.pop > 30) put('pustaka', -18, 34, 22);
-    if (has('tekstil') && v.pop > 25) { put('pabrik', -44, -28, 32); if (Math.random() < dt * 2.4) part({ x: v.x - 50 * ks, y: v.y - 28 * ks, z: 27 * ks, vx: Math.cos(S.weather.windA) * 9 * ks, vz: 11 * ks, s: 7 * ks, s1: 34 * ks, life: 3.4, cell: id.asap, c: [105, 105, 112], a: 0.42 }); }
+    if (has('tekstil') && v.pop > 25) { put('pabrik', -44, -28, 32); if (Math.random() < dt * 2.4) part({ x: v.x - 44 * ks - 6 * ks * CAMV.c, y: v.y - 28 * ks + 6 * ks * CAMV.s, z: 27 * ks, vx: Math.cos(S.weather.windA) * 9 * ks, vz: 11 * ks, s: 7 * ks, s1: 34 * ks, life: 3.4, cell: id.asap, c: [105, 105, 112], a: 0.42 }); }
     if (has('radio') && v.pop > 20) { put('antena', 36, 44, 30); if (Math.sin(t * 3 + v.id) > 0) glow(v.x + 36 * ks, v.y + 44.5 * ks, 11 * ks, 21 * ks, 255, 60, 40, 0.9); }
     if (has('surya') && v.pop > 20) put('surya', -54, 40, 20);
     let i = 0; for (const kind in v.herd) { const n = Math.min(6, Math.ceil(v.herd[kind] / 4)); for (let j = 0; j < n; j++, i++) { const a = i * 0.9 + v.id, d = 42 + (i % 3) * 8, px = v.x + Math.cos(a) * d + Math.sin(t * 0.3 + i) * 3, py = v.y + Math.sin(a) * d * 0.7 + 30; b.add(px, py, (kind === 'ayam' ? 7 : 12) * ks, 0, id[`h_${kind}${(t * 1.5 + i | 0) % 4 === 0 ? 1 : 0}`], Math.cos(t * 0.3 + i) > 0 ? 1 : -1, 0, 0, WHITE, 0); } }
@@ -393,16 +401,16 @@ function glEntities(k, zf, dt, night, moving) {
   }
   // kendaraan
   if (has('roda')) villageLinks().forEach(([a, c], i) => {
-    const dx = c.x - a.x, dy = c.y - a.y, L = Math.hypot(dx, dy), go = (n, f, off, s, fl) => { const x = a.x + dx * f - dy / L * off, y = a.y + dy * f + dx / L * off; b.add(x, y + 3, s * ks, 0, id[n], fl * (dx < 0 ? -1 : 1), 0, 0, WHITE, 0); if (night > 0.2 && has('mobil')) glow(x + fl * Math.sign(dx) * 6 * ks, y + 3.4, 15 * ks, -4 * ks, 255, 240, 180, night * 0.7); return [x, y]; };
+    const dx = c.x - a.x, dy = c.y - a.y, L = Math.hypot(dx, dy), vs = viewDx(dx, dy) < 0 ? -1 : 1, go = (n, f, off, s, fl) => { const x = a.x + dx * f - dy / L * off, y = a.y + dy * f + dx / L * off; b.add(x, y + 3, s * ks, 0, id[n], fl * vs, 0, 0, WHITE, 0); if (night > 0.2 && has('mobil')) glow(x + fl * vs * 6 * ks * CAMV.c, y + 3 - fl * vs * 6 * ks * CAMV.s, 15 * ks, -4 * ks, 255, 240, 180, night * 0.7); return [x, y]; };
     if (has('kereta_api') && i % 2 === 0) { const f = (Math.sin(t * 0.22 + i) + 1) / 2, [x, y] = go('kereta', f, 12, 21, Math.cos(t * 0.22 + i) > 0 ? 1 : -1); if (Math.random() < dt * 5) part({ x, y, z: 13 * ks, vz: 10 * ks, s: 5 * ks, s1: 18 * ks, life: 1.6, cell: id.asap, c: [235, 235, 240], a: 0.5 }); }
     if (has('mobil')) for (let q = 0; q < 2; q++) go('mobil' + q, (t * 0.07 + i * 0.37 + q * 0.5) % 1, q ? 2 : -2, 13, 1);
     else if (has('gerobak') && i % 2) go('gerobak', (Math.sin(t * 0.12 + i) + 1) / 2, 0, 15, Math.cos(t * 0.12 + i) > 0 ? 1 : -1);
   });
   const lk = S.world.lake, R = W.R;
-  if (has('perahu') && lk) { const a = -t * 0.1 + 2; b.add(lk.x + Math.cos(a) * lk.rx * 0.4, lk.y + Math.sin(a) * lk.ry * 0.4, 15 * ks, 0, id.perahu, Math.sin(a) > 0 ? 1 : -1, 0.6, 0, WHITE, 0); }
-  if (has('kapal_layar') && lk) { const a = t * 0.13; b.add(lk.x + Math.cos(a) * lk.rx * 0.5, lk.y + Math.sin(a) * lk.ry * 0.5, 24 * ks, 0, id.layar, Math.sin(a) > 0 ? -1 : 1, 0.6, 0, WHITE, 0); }
+  if (has('perahu') && lk) { const a = -t * 0.1 + 2; b.add(lk.x + Math.cos(a) * lk.rx * 0.4, lk.y + Math.sin(a) * lk.ry * 0.4, 15 * ks, 0, id.perahu, viewDx(Math.sin(a) * lk.rx, -Math.cos(a) * lk.ry) > 0 ? 1 : -1, 0.6, 0, WHITE, 0); }
+  if (has('kapal_layar') && lk) { const a = t * 0.13; b.add(lk.x + Math.cos(a) * lk.rx * 0.5, lk.y + Math.sin(a) * lk.ry * 0.5, 24 * ks, 0, id.layar, viewDx(-Math.sin(a) * lk.rx, Math.cos(a) * lk.ry) > 0 ? 1 : -1, 0.6, 0, WHITE, 0); }
   const fly = (x, y, s, z, n, fl, rot) => p.add(x, y, s, z, id[n], fl, 0, rot, rgba(255, 255, 255, 255), rgba(255, 0, 0, 0));
-  if (has('pesawat')) { const f = (t * 0.045) % 1.5 - 0.25; fly(-R + f * 2 * R, -R * 0.3 + f * R * 0.6, 30 * ks, 230, 'pesawat', 1, 0.08); }
+  if (has('pesawat')) { const f = (t * 0.045) % 1.5 - 0.25; fly(-R + f * 2 * R, -R * 0.3 + f * R * 0.6, 30 * ks, 230, 'pesawat', viewDx(2, 0.6) < 0 ? -1 : 1, 0.08); }
   if (has('satelit')) for (let i = 0; i < (has('internet') ? 3 : 1); i++) { const a = t * 0.17 + i * 2.1; fly(Math.cos(a) * R * 1.12, Math.sin(a) * R * 1.0, 26 * ks, 190, 'satelit', 1, a * 0.4); }
   if (has('roket')) { const cy = (t % 34) / 7; if (cy < 1) { const v = S.villages.find(x => x.alive); if (v) { const z = cy * cy * R * 1.7; fly(v.x + 60 * ks, v.y, 30 * ks, z, 'roket', 1, 0); glow(v.x + 60 * ks, v.y, 34 * ks, z - 20 * ks, 255, 170, 60, 0.95); if (Math.random() < dt * 30) part({ x: v.x + 60 * ks, y: v.y, z: z - 5 * ks, vz: -8 * ks, s: 9 * ks, s1: 30 * ks, life: 1.8, cell: id.asap, c: [240, 240, 245], a: 0.7 }); } } }
   // kunang-kunang malam di hutan & padang (hidup walau belum ada api)
@@ -410,7 +418,8 @@ function glEntities(k, zf, dt, night, moving) {
   // partikel
   for (let i = G.parts.length - 1; i >= 0; i--) {
     const q = G.parts[i]; q.t += dt; if (q.t < 0) continue; if (q.t >= q.life) { G.parts[i] = G.parts[G.parts.length - 1]; G.parts.pop(); continue; }
-    q.vz += q.g * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; const u = q.t / q.life, s = q.s1 == null ? q.s * Math.min(1, q.t * 5) : q.s + (q.s1 - q.s) * u, a = q.a * Math.min(1, (1 - u) * 2.2);
+    q.vz += q.g * dt; q.x += q.vx * dt * CAMV.c; q.y += q.vy * dt - q.vx * dt * CAMV.s; // vx: gerak mendatar di layar
+    q.z += q.vz * dt; const u = q.t / q.life, s = q.s1 == null ? q.s * Math.min(1, q.t * 5) : q.s + (q.s1 - q.s) * u, a = q.a * Math.min(1, (1 - u) * 2.2);
     p.add(q.x, q.y + 1, s, q.z - (q.s1 != null && q.add ? s * 0.45 : 0), q.cell, 1, 0, 0, rgba(q.c[0], q.c[1], q.c[2], a * 255 | 0), rgba(q.add ? 0 : 255, 0, 0, 0));
   }
   b.upload(); p.upload();
@@ -447,6 +456,8 @@ function glRender(realDt, sp, sc, sy, ox, oy) {
   const skyB = mix3([0.07, 0.07, 0.20], mix3(mix3([0.72, 0.88, 0.98], [0.70, 0.74, 0.79], 1 - over), [1.0, 0.62, 0.42], clamp(dusk, 0, 1)), day);
   const sea = [0, 1, 2, 3].map(i => { let d = Math.abs(yr * 4 - 0.5 - i); d = Math.min(d, 4 - d); return clamp(1.25 - d * 1.5, 0, 1); }), st = sea.reduce((a, b) => a + b) || 1; for (let i = 0; i < 4; i++) sea[i] /= st;
 
+  // matahari & bulan tetap di dunia; saat kamera berputar mereka ikut bergeser, dan hilang bila ada di belakang kita
+  const C = [CAMV.c, CAMV.s, CAMV.tl, CAMV.vz], behind = -(-Math.cos(sa) * 0.85 * CAMV.s - 0.42 * CAMV.c), side = viewDx(-Math.cos(sa) * 0.85, -0.42), vis = v => clamp(v * 3 + 0.6, 0, 1);
   // data yang jarang berubah
   G.tTree = (G.tTree || 0) - realDt;
   const tk = Math.floor(yr * 60); if ((S.floraDirty || G.treeSea !== tk) && G.tTree <= 0) { glTrees(G.year); glDecals(G.year); G.treeSea = tk; G.tTree = 0.35; S.floraDirty = false; G.techN = S.tech.size; }
@@ -461,11 +472,12 @@ function glRender(realDt, sp, sc, sy, ox, oy) {
   gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.disable(gl.BLEND);
   const T = VIS.t % 4000, RS2 = W.R; let P = G.pw, u = P.u; gl.useProgram(P.p); gl.bindVertexArray(G.vaoE);
   gl.uniform4f(u.uView, ...V); gl.uniform2f(u.uRes, cw, ch); gl.uniform2f(u.uWind, ...G.wind); gl.uniform2f(u.uFall, ...G.fall); gl.uniform3f(u.uSun, ...sun); gl.uniform3f(u.uSunC, ...sunC); gl.uniform3f(u.uAmb, ...amb); gl.uniform3f(u.uSkyA, ...skyA); gl.uniform3f(u.uSkyB, ...skyB);
-  gl.uniform3f(u.uSunP, -Math.cos(sa) * RS2 * 1.3, 330 - sunUp * RS2 * 1.32, day); gl.uniform3f(u.uMoonP, Math.cos(sa) * RS2 * 1.25, 330 + Math.min(0, Math.sin(sa)) * RS2 * 1.3, clamp(night * 1.3, 0, 1));
-  gl.uniform4f(u.uSea, ...sea); gl.uniform1f(u.uT, T); gl.uniform1f(u.uSnow, G.ground); gl.uniform1f(u.uDry, S.drought > 0 ? 1 : 0); gl.uniform1f(u.uCloud, G.cloud); gl.uniform1f(u.uDay, day); gl.uniform1f(u.uR, RS2); gl.uniform1f(u.uSteps, G.scale < 0.66 ? 10 : 18); gl.uniform1f(u.uWet, Math.max(G.rain, 0));
+  gl.uniform4f(u.uCam, ...C); gl.uniform1f(u.uMaxE, G.maxE); gl.uniform1f(u.uYaw, cam.yaw / 57.2958);
+  gl.uniform3f(u.uSunP, side * RS2 * 1.5, 330 - sunUp * RS2 * 1.32 + (0.8 - CAMV.tl) * RS2 * 0.4, day * vis(behind)); gl.uniform3f(u.uMoonP, viewDx(Math.cos(sa) * 0.85, -0.42) * RS2 * 1.45, 330 + Math.min(0, Math.sin(sa)) * RS2 * 1.3 + (0.8 - CAMV.tl) * RS2 * 0.4, clamp(night * 1.3, 0, 1) * vis(0.42 * CAMV.c - Math.cos(sa) * 0.85 * CAMV.s));
+  gl.uniform4f(u.uSea, ...sea); gl.uniform1f(u.uT, T); gl.uniform1f(u.uSnow, G.ground); gl.uniform1f(u.uDry, S.drought > 0 ? 1 : 0); gl.uniform1f(u.uCloud, G.cloud); gl.uniform1f(u.uDay, day); gl.uniform1f(u.uR, RS2); gl.uniform1f(u.uSteps, (G.scale < 0.66 ? 10 : 18) * clamp(CAMV.vz / CAMV.tl * 0.8, 0.8, 2.6)); gl.uniform1f(u.uWet, Math.max(G.rain, 0));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-  P = G.ps; u = P.u; gl.useProgram(P.p); gl.depthFunc(gl.LEQUAL);
+  P = G.ps; u = P.u; gl.useProgram(P.p); gl.depthFunc(gl.LEQUAL); gl.uniform4f(u.uCam, ...C);
   gl.uniform4f(u.uView, ...V); gl.uniform2f(u.uRes, cw, ch); gl.uniform3f(u.uSun, ...sun); gl.uniform1f(u.uT, T); gl.uniform1f(u.uR, RS2); gl.uniform1f(u.uWindS, w.windS); gl.uniform1f(u.uShadow, (0.12 + 0.24 * day) * over);
   gl.uniform3f(u.uLight, ...amb.map((v, i) => v + sunC[i] * 0.68));
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
@@ -474,7 +486,7 @@ function glRender(realDt, sp, sc, sy, ox, oy) {
   gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.uniform1i(u.uMode, 0); G.bTree.draw(); G.bDyn.draw(); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1i(u.uMode, 3); gl.disable(gl.DEPTH_TEST); G.bPart.draw();
 
-  P = G.po; u = P.u; gl.useProgram(P.p); gl.bindVertexArray(G.vaoE);
+  P = G.po; u = P.u; gl.useProgram(P.p); gl.bindVertexArray(G.vaoE); gl.uniform4f(u.uCam, ...C);
   gl.uniform4f(u.uView, ...V); gl.uniform2f(u.uRes, cw, ch); gl.uniform2f(u.uWind, ...G.wind); gl.uniform3f(u.uAmb, ...amb); gl.uniform3f(u.uSunC, ...sunC); gl.uniform1f(u.uR, RS2); gl.uniform1f(u.uCloud, G.cloud); gl.uniform1f(u.uFade, clamp(1.15 - cam.zoom * 0.28, 0, 0.9)); gl.uniform1f(u.uRain, G.rain); gl.uniform1f(u.uSnowF, G.snowF); gl.uniform1f(u.uT, T); gl.uniform1f(u.uDay, day); gl.uniform1f(u.uFlash, VIS.flash); gl.uniform1f(u.uLean, clamp(Math.cos(S.weather.windA) * w.windS * 0.02, -0.35, 0.35));
   gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
   G.night = night;

@@ -3,8 +3,23 @@
 
 const TS = 1200; // resolusi gambar medan
 const VIS = { clouds: [], drops: [], weather: null, wTimer: 0, flash: 0, t: 0, sprites: {}, terrain: null, floraCv: null, floraSeason: -1, floraTimer: 0 };
-const HOME_Y = 110;
-const cam = { x: 0, y: HOME_Y, zoom: 1, follow: 0 };
+const PITCH0 = 53; // sudut kamera bawaan (derajat dari mendatar)
+const cam = { x: 0, y: 0, zoom: 1, follow: 0, yaw: 0, tyaw: 0, pitch: PITCH0, tpitch: PITCH0, manual: false }; // yaw/pitch bergerak halus menuju tyaw/tpitch
+const CAMV = { c: 1, s: 0, tl: TILT, vz: 1 }; // cos/sin arah, sin sudut, skala tinggi
+const viewDx = (dx, dy) => dx * CAMV.c - dy * CAMV.s; // gerak dunia -> kanan/kiri di layar
+function camReset() { cam.x = cam.y = 0; cam.zoom = 1; cam.follow = 0; cam.tyaw = Math.round(cam.tyaw / 360) * 360; cam.tpitch = PITCH0; cam.manual = false; }
+function turnCam(dyaw, dpitch) { cam.manual = true; cam.tyaw += dyaw; cam.tpitch = clamp(cam.tpitch + dpitch, 14, 85); }
+function camStep(dt) {
+  if (!GLR.ok) { cam.yaw = cam.tyaw = 0; cam.pitch = cam.tpitch = PITCH0; Object.assign(CAMV, { c: 1, s: 0, tl: TILT, vz: 1 }); return; } // kanvas cadangan tidak bisa berputar
+  const r = 1 - Math.exp(-dt * 9); cam.yaw += (cam.tyaw - cam.yaw) * r; cam.pitch += (cam.tpitch - cam.pitch) * r;
+  const a = cam.yaw / 57.2958, p = cam.pitch / 57.2958; CAMV.c = Math.cos(a); CAMV.s = Math.sin(a); CAMV.tl = Math.sin(p); CAMV.vz = Math.cos(p) / 0.6;
+}
+// titik dunia -> piksel layar; z = tinggi tambahan
+function proj(x, y, z = 0) { const v = VIS.view; return [v.ox + (x * CAMV.c - y * CAMV.s) * v.sc, v.oy + (x * CAMV.s + y * CAMV.c) * v.sy - (elevAt(x, y) * CAMV.vz + z) * v.sc]; }
+// piksel layar -> titik di permukaan datar
+function unproj(px, py) { const v = VIS.view, X = (px - v.ox) / v.sc, Y = (py - v.oy) / v.sy; return [X * CAMV.c + Y * CAMV.s, -X * CAMV.s + Y * CAMV.c]; }
+// pusat kamera supaya benda di (x,y) tepat di tengah, termasuk ketinggian tanahnya
+function aimAt(x, y, up = 6) { const d = (elevAt(x, y) * CAMV.vz + up) / CAMV.tl; return [x - d * CAMV.s, y - d * CAMV.c]; }
 const viewBase = () => { const c = document.getElementById('cv'); return Math.min(c.width * 0.46, c.height * 0.5) / W.R; };
 
 const TCOL = [null, [40, 96, 146], [62, 132, 178], [212, 196, 142], [112, 160, 72], [72, 122, 56], [128, 138, 86], [124, 114, 102], [236, 240, 246], [150, 174, 82]];
@@ -134,7 +149,7 @@ function renderFrame(cv, g, realDt) {
     const vh = glClock(realDt); stepAnimals(realDt, sp); stepHumans(realDt, sp, true, vh);
     glRender(realDt, sp, v.sc, v.sy, v.ox, v.oy);
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch);
-    drawLabels(g, v.sc, v.sy, v.ox, v.oy, dpr);
+    drawLabels(g, dpr);
     return;
   }
 
@@ -157,10 +172,7 @@ function renderFrame(cv, g, realDt) {
   }
 
   // kamera
-  if (cam.follow) { const h = S.byId.get(cam.follow); if (h && h.alive) { cam.x += (h.x - cam.x) * Math.min(1, realDt * 4); cam.y += (h.y - cam.y) * Math.min(1, realDt * 4); } }
-  const sc = viewBase() * cam.zoom, sy = sc * TILT;
-  const ox = cw / 2 - cam.x * sc, oy = ch / 2 - cam.y * sy;
-  VIS.view = { sc, sy, ox, oy };
+  moveCam(realDt); const { sc, sy, ox, oy } = setView(cw, ch);
   const R = W.R;
 
   // matahari / bulan mengorbit dunia
@@ -270,7 +282,7 @@ function renderFrame(cv, g, realDt) {
     }
   }
   // label
-  drawLabels(g, sc, sy, ox, oy, dpr);
+  drawLabels(g, dpr);
 }
 
 function villageLinks() {
@@ -364,7 +376,7 @@ function moveTo(o, tx, ty, spd, dt) {
   const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy);
   if (d < 1) return true;
   const st = Math.min(d, spd * dt); o.x += dx / d * st; o.y += dy / d * st;
-  if (Math.abs(dx) > 0.5) o.flip = dx < 0;
+  const sx = viewDx(dx, dy); if (Math.abs(sx) > 0.5) o.flip = sx < 0;
   return st >= d - 0.01;
 }
 
@@ -400,14 +412,14 @@ const SKINS = ['#8d5a3b', '#a8714a', '#c68b5e', '#6e4529', '#b97c50', '#d3a173']
 const CLOTH = ['#2f6db5', '#b5372f', '#7a3fa0', '#2f9a7a', '#c58a1c', '#3c4f9a'];
 
 function taskTarget(h, v, hh, night) {
-  if (night || h.task === 'istirahat' || h.task === 'tidur') return { x: hh.x, y: hh.y + 7, r: 4 };
+  if (night || h.task === 'istirahat' || h.task === 'tidur') return { x: hh.x + 7 * CAMV.s, y: hh.y + 7 * CAMV.c, r: 4 }; // di sisi rumah yang terlihat kamera
   switch (h.task) {
     case 'kumpul': return { x: v.x + Math.cos(h.id * 2.1) * 110, y: v.y + Math.sin(h.id * 2.1) * 110, r: 50 };
     case 'buru': { const a = huntSight(v, h); return a ? { x: a.x, y: a.y, r: 15 } : { x: v.x + Math.cos(h.id) * 230, y: v.y + Math.sin(h.id) * 230, r: 70 }; }
     case 'ikan': return v.waterSpot ? { x: v.waterSpot.x, y: v.waterSpot.y, r: 12 } : { x: v.x, y: v.y, r: 30 };
     case 'tani': { const f = v.fieldSpots[h.id % Math.max(1, v.fieldSpots.length)]; return f ? { x: f.x, y: f.y, r: 10 } : { x: v.x, y: v.y, r: 40 }; }
     case 'ternak': return { x: v.x, y: v.y + 30, r: 40 };
-    case 'bangun': case 'kriya': case 'asuh': return { x: hh.x, y: hh.y + 9, r: 6 };
+    case 'bangun': case 'kriya': case 'asuh': return { x: hh.x + 9 * CAMV.s, y: hh.y + 9 * CAMV.c, r: 6 };
     case 'jelajah': return { x: v.x + Math.cos(h.id * 3.7 + S.day * 0.1) * 380, y: v.y + Math.sin(h.id * 3.7 + S.day * 0.1) * 380, r: 60 };
     default: return { x: v.x, y: v.y, r: 25 + Math.sqrt(v.pop) * 3 };
   }
@@ -422,11 +434,11 @@ function huntSight(v, h) {
 function moveCam(dt) {
   if (!cam.follow) return;
   const h = S.byId.get(cam.follow); if (!h || !h.alive) return;
-  const r = Math.min(1, dt * 4); cam.x += (h.x - cam.x) * r; cam.y += (h.y - elevAt(h.x, h.y) / TILT - cam.y) * r;
+  const r = Math.min(1, dt * 4); const [x, y] = aimAt(h.x, h.y); cam.x += (x - cam.x) * r; cam.y += (y - cam.y) * r;
 }
 function setView(cw, ch) {
-  const sc = viewBase() * cam.zoom, sy = sc * TILT;
-  return (VIS.view = { sc, sy, ox: cw / 2 - cam.x * sc, oy: ch / 2 - cam.y * sy });
+  const sc = viewBase() * cam.zoom, sy = sc * CAMV.tl, low = 88 * Math.pow(CAMV.vz, 1.5) * clamp((2.2 - cam.zoom) / 1.2, 0, 1); // saat jauh, beri ruang untuk dasar pulau
+  return (VIS.view = { sc, sy, ox: cw / 2 - (cam.x * CAMV.c - cam.y * CAMV.s) * sc, oy: ch / 2 - (cam.x * CAMV.s + cam.y * CAMV.c) * sy - low * sc });
 }
 function stepHumans(dt, sp, cycle, hr) {
   const night = cycle && (hr < 5.5 || hr > 20.5);
@@ -464,14 +476,14 @@ function drawHumans(g, k, zf, cycle, hr) {
   }
 }
 
-function drawLabels(g, sc, sy, ox, oy, dpr) {
+function drawLabels(g, dpr) {
   const zl = clamp(Math.pow(cam.zoom, 0.62), 0.8, 4.6), M = 60 * dpr, cw = g.canvas.width, ch = g.canvas.height, taken = [];
   g.textAlign = 'center'; g.textBaseline = 'bottom';
   const showAll = UI.labels && cam.zoom > (S.alive.length > 80 ? 6 : 2.4);
   g.font = `${11 * dpr}px system-ui,sans-serif`;
   for (const v of S.villages) {
     if (!v.alive) continue;
-    const x = ox + v.x * sc, y = oy + v.y * sy - elevAt(v.x, v.y) * sc - (34 * zl + 6) * dpr;
+    const q = proj(v.x, v.y), x = q[0], y = q[1] - (34 * zl + 6) * dpr;
     if (x < -M || y < -M || x > cw + M || y > ch + M) continue;
     g.fillStyle = 'rgba(0,0,0,0.55)'; const tw = g.measureText(v.name).width; g.beginPath(); g.roundRect(x - tw / 2 - 7 * dpr, y - 16 * dpr, tw + 14 * dpr, 19 * dpr, 9 * dpr); g.fill();
     g.fillStyle = '#ffe9b0'; g.fillText(v.name, x, y);
@@ -479,7 +491,7 @@ function drawLabels(g, sc, sy, ox, oy, dpr) {
   g.font = `600 ${11 * dpr}px system-ui,sans-serif`;
   for (const h of S.alive) {
     if (!(UI.labels && (h.gen === 1 || showAll || UI.selected === h.id))) continue;
-    const x = ox + h.x * sc, y = oy + h.y * sy - elevAt(h.x, h.y) * sc - 19 * dpr * zl;
+    const q = proj(h.x, h.y), x = q[0], y = q[1] - 19 * dpr * zl;
     if (UI.selected === h.id) { const a = VIS.t * 5; g.strokeStyle = '#ffe066'; g.lineWidth = 2 * dpr; g.beginPath(); g.ellipse(x, y + 19 * dpr * zl, (9 + Math.sin(a)) * dpr * zl, (4.5 + Math.sin(a) * 0.5) * dpr * zl, 0, 0, 6.283); g.stroke(); }
     if (x < -M || y < -M || x > cw + M || y > ch + M) continue;
     if (UI.selected !== h.id && h.gen !== 1) { if (taken.some(p => Math.abs(p[0] - x) < 44 * dpr && Math.abs(p[1] - y) < 13 * dpr)) continue; taken.push([x, y]); }

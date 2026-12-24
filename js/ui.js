@@ -14,7 +14,7 @@ function boot(newSeed) {
   $('btnInf').classList.toggle('on', unlimited);
   $('btnPause').textContent = '▶ Jalankan';
   buildTerrain();
-  cam.x = 0; cam.y = HOME_Y; cam.zoom = 1; cam.follow = 0; dirReset();
+  camReset(); dirReset();
   UI.selected = 0; UI.selAnimal = null; UI.selVillage = null;
   $('log').innerHTML = '';
   $('seedIn').value = seed;
@@ -59,7 +59,7 @@ function resumeWorld() {
 $('zin').onclick = () => { dirSet(false); zoomAt(1.5); };
 $('zout').onclick = () => { dirSet(false); zoomAt(1 / 1.5); };
 $('btnDir').onclick = () => dirSet(!DIR.on);
-$('zreset').onclick = () => { dirSet(false); cam.x = 0; cam.y = HOME_Y; cam.zoom = 1; cam.follow = 0; };
+$('zreset').onclick = () => { dirSet(false); camReset(); };
 $('lbl').onclick = () => { UI.labels = !UI.labels; };
 document.querySelectorAll('.filt').forEach(b => b.onclick = () => {
   document.querySelectorAll('.filt').forEach(x => x.classList.toggle('on', x === b));
@@ -70,6 +70,7 @@ document.addEventListener('keydown', e => {
   if (!$('startModal').hidden) { if (e.code === 'Space') { e.preventDefault(); $('btnStart').click(); } return; }
   if (!$('endModal').hidden) { if (e.code === 'Escape') $('endModal').hidden = true; return; }
   if (e.code === 'Space') { e.preventDefault(); $('btnPause').click(); }
+  if (TURN[e.code] || PAN[e.code]) { e.preventDefault(); HOLD.add(e.code); }
   if (/^Digit[1-6]$/.test(e.code)) { S.speedIdx = +e.code.slice(5) - 1; renderSpeeds(); }
 });
 
@@ -80,38 +81,59 @@ function resize() {
   cv.width = Math.max(200, r.width * dpr); cv.height = Math.max(200, r.height * dpr);
 }
 window.addEventListener('resize', resize);
+function panCam(dx, dy) { cam.x += dx; cam.y += dy; const d = Math.hypot(cam.x, cam.y); if (d > 1200) { cam.x *= 1200 / d; cam.y *= 1200 / d; } }
+// geser sejauh piksel layar
+function panPx(dx, dy) { dirSet(false); cam.follow = 0; const v = VIS.view, X = -dx / v.sc, Y = -dy / v.sy; panCam(X * CAMV.c + Y * CAMV.s, -X * CAMV.s + Y * CAMV.c); setView(cv.width, cv.height); }
 function zoomAt(f, sx, sy) {
   const v = VIS.view; if (!v) return;
   sx = sx ?? cv.width / 2; sy = sy ?? cv.height / 2;
-  const wx = (sx - v.ox) / v.sc, wy = (sy - v.oy) / v.sy;
+  const a = unproj(sx, sy);
   cam.zoom = clamp(cam.zoom * f, 0.6, 14);
-  const sc = viewBase() * cam.zoom;
-  cam.x = wx - (sx - cv.width / 2) / sc; cam.y = wy - (sy - cv.height / 2) / (sc * TILT);
+  setView(cv.width, cv.height);
+  const b = unproj(sx, sy); panCam(a[0] - b[0], a[1] - b[1]); // titik di bawah kursor tetap di tempatnya
   setView(cv.width, cv.height);
 }
 cv.addEventListener('wheel', e => { e.preventDefault(); dirSet(false); const dpr = pxr(); const r = cv.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.18 : 1 / 1.18, (e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr); }, { passive: false });
 const ptrs = new Map(); let drag = null, pinch0 = 0;
-cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); drag = { x: e.clientX, y: e.clientY, moved: 0 }; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); } });
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); drag = { x: e.clientX, y: e.clientY, moved: 0, turn: e.button === 2 || e.button === 1 || e.shiftKey }; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); } });
 cv.addEventListener('pointermove', e => {
   if (!ptrs.has(e.pointerId)) return;
   const dpr = pxr();
-  const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); dirSet(false); if (pinch0) { const r = cv.getBoundingClientRect(), q = pxr(); zoomAt(d / pinch0, ((a.x + b.x) / 2 - r.left) * q, ((a.y + b.y) / 2 - r.top) * q); } pinch0 = d; if (drag) drag.moved = 99; return; }
+  const prev = ptrs.get(e.pointerId), old = [...ptrs.values()]; ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); dirSet(false); { let da = Math.atan2(b.y - a.y, b.x - a.x) - Math.atan2(old[1].y - old[0].y, old[1].x - old[0].x); da -= Math.round(da / 6.28318) * 6.28318; turnCam(da * 57.3, (e.clientY - prev.y) * 0.16); } if (pinch0) { const r = cv.getBoundingClientRect(), q = pxr(); zoomAt(d / pinch0, ((a.x + b.x) / 2 - r.left) * q, ((a.y + b.y) / 2 - r.top) * q); } pinch0 = d; if (drag) drag.moved = 99; return; }
   if (!drag) return;
   const dx = e.clientX - prev.x, dy = e.clientY - prev.y; drag.moved += Math.abs(dx) + Math.abs(dy);
-  if (drag.moved > 4) { dirSet(false); cam.follow = 0; cam.x = clamp(cam.x - dx * dpr / VIS.view.sc, -1200, 1200); cam.y = clamp(cam.y - dy * dpr / VIS.view.sy, -1200, 1500); }
+  if (drag.moved > 4) { if (drag.turn) turnCam(dx * 0.35, dy * 0.22); else panPx(dx * dpr, dy * dpr); }
 });
 cv.addEventListener('pointerup', e => {
   ptrs.delete(e.pointerId); pinch0 = 0;
-  if (drag && drag.moved <= 4) pickAt(e);
+  if (drag && drag.moved <= 4 && !drag.turn) pickAt(e);
   if (!ptrs.size) drag = null;
 });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+// tombol putar/sudut & keyboard: bergerak selama ditekan
+const HOLD = new Set();
+const TURN = { KeyQ: [-1, 0], KeyE: [1, 0], KeyR: [0, 1], KeyF: [0, -1] }, PAN = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], KeyA: [1, 0], KeyD: [-1, 0], KeyW: [0, 1], KeyS: [0, -1] };
+document.querySelectorAll('#putar [data-k]').forEach(b => {
+  const k = b.dataset.k, off = () => HOLD.delete(k);
+  b.onpointerdown = e => { b.setPointerCapture(e.pointerId); HOLD.add(k); turnCam(TURN[k][0] * 8, TURN[k][1] * 4); };
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = off; b.oncontextmenu = e => e.preventDefault();
+  b.onclick = e => { if (e.detail === 0) turnCam(TURN[k][0] * 20, TURN[k][1] * 8); }; // dari keyboard
+});
+$('kompas').onclick = () => { cam.tyaw = Math.round(cam.tyaw / 360) * 360; cam.tpitch = PITCH0; cam.manual = false; };
+document.addEventListener('keyup', e => HOLD.delete(e.code));
+window.addEventListener('blur', () => HOLD.clear());
+function holdStep(dt) {
+  for (const k of HOLD) { if (TURN[k]) turnCam(TURN[k][0] * 75 * dt, TURN[k][1] * 38 * dt); else if (PAN[k]) panPx(PAN[k][0] * 620 * pxr() * dt, PAN[k][1] * 620 * pxr() * dt); }
+  camStep(dt);
+  $('jarum').style.transform = `rotate(${cam.yaw.toFixed(1)}deg)`; $('putar').hidden = !GLR.ok;
+}
 cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); pinch0 = 0; drag = null; });
 function pickAt(e) {
   const dpr = pxr(), r = cv.getBoundingClientRect(), v = VIS.view;
-  const wx = ((e.clientX - r.left) * dpr - v.ox) / v.sc, wy = ((e.clientY - r.top) * dpr - v.oy) / v.sc; // satuan dunia, belum dimiringkan
+  const px = (e.clientX - r.left) * dpr, py = (e.clientY - r.top) * dpr;
   const zl = clamp(Math.pow(cam.zoom, 0.62), 0.8, 4.6), up = GLR.ok ? 8 * dpr * zl / v.sc : 0;
-  const tol = 14 * dpr * zl / v.sc, near = (o, lift) => (o.x - wx) ** 2 + (o.y * TILT - elevAt(o.x, o.y) - lift - wy) ** 2;
+  const tol = 14 * dpr * zl / v.sc, near = (o, lift) => { const q = proj(o.x, o.y, lift); return ((q[0] - px) ** 2 + (q[1] - py) ** 2) / v.sc ** 2; };
   let best = null, bd = tol * tol;
   for (const h of S.alive) { const d = near(h, up); if (d < bd) { bd = d; best = h; } }
   if (best) { dirSet(false); UI.selected = best.id; UI.selAnimal = null; UI.selVillage = null; cam.follow = best.id; if (cam.zoom < 3) cam.zoom = 3; updateInspector(); showInsp(); return; }
@@ -255,12 +277,12 @@ function dirReset() { DIR.t = 0; DIR.seen = 0; DIR.step = 0; DIR.to = null; BAN.
 function dirSet(on) {
   if (DIR.on === on) return;
   DIR.on = on; $('btnDir').classList.toggle('aktif', on); $('btnDir').setAttribute('aria-pressed', on);
-  if (on) { DIR.t = 0; cam.follow = 0; UI.selected = 0; } else { $('dirCap').hidden = true; DIR.to = null; }
+  if (on) { DIR.t = 0; cam.manual = false; cam.follow = 0; UI.selected = 0; } else { $('dirCap').hidden = true; DIR.to = null; }
 }
 function dirStep(dt) {
   if (!DIR.on || !$('startModal').hidden || !$('endModal').hidden || S.paused || S.over) return;
   DIR.t -= dt;
-  const f = S.focus, wide = () => ({ x: 0, y: HOME_Y, zoom: 1 });
+  const f = S.focus, wide = () => ({ x: 0, y: 0, zoom: 1 });
   if (f && f.n !== DIR.seen && (DIR.t <= 0 || (DIR.to && !DIR.to.ev && DIR.to.age > 3))) {
     DIR.seen = f.n; DIR.t = 7.5; DIR.to = { x: f.x, y: f.y, id: f.id, zoom: f.t === 'desa' ? 2.6 : 4, ev: true, age: 0, text: f.text };
   } else if (DIR.t <= 0) {
@@ -273,8 +295,9 @@ function dirStep(dt) {
   }
   const o = DIR.to; if (!o) return; o.age += dt;
   if (o.id) { const h = S.byId.get(o.id); if (h && h.alive) { o.x = h.x; o.y = h.y; } }
-  const ty = o.zoom === 1 ? o.y : o.y - elevAt(o.x, o.y) / TILT - 6, r = 1 - Math.exp(-dt * 1.5);
-  cam.zoom *= Math.pow(o.zoom / cam.zoom, r); cam.x += (o.x - cam.x) * r; cam.y += (ty - cam.y) * r;
+  if (!cam.manual) { cam.tyaw += dt * (o.zoom === 1 ? 5 : 3); cam.tpitch += ((o.zoom === 1 ? 46 : o.zoom < 3 ? 38 : 31) - cam.tpitch) * Math.min(1, dt * 0.8); } // mengitari pelan, kecuali pemain sudah mengatur sendiri
+  const [tx, ty] = o.zoom === 1 ? [0, 0] : aimAt(o.x, o.y, 10), r = 1 - Math.exp(-dt * 1.5);
+  cam.zoom *= Math.pow(o.zoom / cam.zoom, r); cam.x += (tx - cam.x) * r; cam.y += (ty - cam.y) * r;
   if (o.text && $('dirCap').textContent !== o.text) $('dirCap').textContent = o.text;
   $('dirCap').hidden = !o.text;
 }
@@ -309,7 +332,7 @@ function frame(t) {
   const raf = t - (UI.lastT || t), dt = Math.min(0.1, raf / 1000), c0 = performance.now(); UI.lastT = t;
   advance(dt);
   if (cv.width < 10) resize();
-  dirStep(dt); bannerStep(dt);
+  dirStep(dt); holdStep(dt); bannerStep(dt);
   renderFrame(cv, g, S.paused ? dt * 0.3 : dt);
   flushLog();
   const left = S.unlimited ? S.real : Math.max(0, MAX_REAL_SECONDS - S.real);

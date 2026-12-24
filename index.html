@@ -124,6 +124,12 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
 #banner.besar b{font-size:24px;color:var(--acc2)}
 #banner small{display:block;font-size:12px;color:var(--acc2)}
 #banner em{display:block;font-style:normal;font-size:12.5px;color:var(--mute)}
+#putar{position:absolute;z-index:2;right:10px;bottom:10px;display:grid;grid-template-columns:repeat(3,38px);grid-auto-rows:38px;gap:3px}
+#putar[hidden]{display:none}
+#putar button{padding:0;border:1px solid rgba(255,255,255,.14);background:rgba(10,16,12,.78);border-radius:9px;font-size:16px;touch-action:none;user-select:none;-webkit-user-select:none}
+#putar button:hover{border-color:var(--acc)}
+#putar [data-k=KeyR]{grid-area:1/2}#putar [data-k=KeyQ]{grid-area:2/1}#kompas{grid-area:2/2}#putar [data-k=KeyE]{grid-area:2/3}#putar [data-k=KeyF]{grid-area:3/2}
+#jarum{display:inline-block}
 #next{position:absolute;z-index:2;left:10px;bottom:10px;width:215px;padding:8px 11px;border-radius:10px;background:rgba(10,16,12,.78);border:1px solid rgba(255,255,255,.12);font-size:12.5px;pointer-events:none}
 #next b{font-size:12px;color:var(--acc2)}
 #next div{margin-top:5px}
@@ -163,6 +169,13 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
       <button class="chip" id="zout" title="Perkecil">－</button>
       <button class="chip" id="zreset" title="Lihat seluruh dunia">🌐</button>
       <button class="chip" id="lbl" title="Tampilkan / sembunyikan nama">🏷️</button>
+    </div>
+    <div id="putar" role="group" aria-label="Arah kamera">
+      <button data-k="KeyR" title="Kamera lebih tinggi (R)" aria-label="Kamera lebih tinggi">▲</button>
+      <button data-k="KeyQ" title="Putar ke kiri (Q)" aria-label="Putar ke kiri">⟲</button>
+      <button id="kompas" title="Kembalikan arah dan sudut awal" aria-label="Kembalikan arah dan sudut awal"><span id="jarum">🧭</span></button>
+      <button data-k="KeyE" title="Putar ke kanan (E)" aria-label="Putar ke kanan">⟳</button>
+      <button data-k="KeyF" title="Kamera lebih rendah (F)" aria-label="Kamera lebih rendah">▼</button>
     </div>
   </section>
   <aside>
@@ -207,19 +220,19 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
     <p>Sebuah dunia kecil berbentuk lingkaran baru saja tercipta — gunung, lembah, bukit, sungai, danau, hutan, padang rumput, hewan, angin, awan, dan musim. Di tepi danau, <b>Adam</b> dan <b>Hawa</b> membuka mata untuk pertama kalinya.</p>
     <p>Mereka punya perasaan, pikiran, kebutuhan, keinginan, dan kreativitas. Mereka akan mencari makan, membuat & memperbaiki alat, menemukan hal baru, jatuh cinta, punya anak — dan keturunannya akan melanjutkan kisah itu. Mereka juga bisa sakit, celaka, menua, dan wafat.</p>
     <p>⏱️ Simulasi berjalan maksimal <b>15 menit waktu nyata</b>, lalu ringkasan otomatis muncul — atau tekan <b>♾️ Tanpa batas</b> agar terus berjalan. Penemuan butuh percobaan bertahun-tahun: dari batu ke logam butuh ratusan tahun, listrik lebih dari 1.000 tahun, komputer dan satelit lebih lama lagi. Pilih <b>1 dtk = 1 tahun</b> untuk melihat peradaban tumbuh; dalam 15 menit itu paling jauh sekitar 900 tahun, jadi zaman modern butuh mode tanpa batas.</p>
-    <p style="color:var(--mute);font-size:12.5px">Tips: gulir/pinch untuk zoom, seret untuk geser, klik seseorang untuk membaca isi hatinya. Setiap dunia unik; nomor yang sama memberi peta yang sama, tetapi kisahnya bisa berbeda: <label>seed <input id="seedIn" type="number" min="0" max="2147483647" inputmode="numeric" style="width:130px;font:inherit;color:inherit;background:#0c120f;border:1px solid var(--line);border-radius:6px;padding:3px 7px"></label>.</p>
+    <p style="color:var(--mute);font-size:12.5px">Tips: gulir/pinch untuk zoom, seret untuk geser, klik kanan + seret (atau putar dua jari) untuk mengubah arah dan sudut kamera, klik seseorang untuk membaca isi hatinya. Setiap dunia unik; nomor yang sama memberi peta yang sama, tetapi kisahnya bisa berbeda: <label>seed <input id="seedIn" type="number" min="0" max="2147483647" inputmode="numeric" style="width:130px;font:inherit;color:inherit;background:#0c120f;border:1px solid var(--line);border-radius:6px;padding:3px 7px"></label>.</p>
     <div class="actions"><button class="btn primary" id="btnStart">▶ Mulai Simulasi</button><button class="btn" id="btnReseed">🎲 Dunia lain</button></div>
   </div>
 </div>
 <div class="modal" id="endModal" hidden><div class="card" id="endCard"></div></div>
 
-<script src="js/data.js?v=7"></script>
-<script src="js/world.js?v=7"></script>
-<script src="js/sim.js?v=7"></script>
-<script src="js/atlas.js?v=7"></script>
-<script src="js/gl.js?v=7"></script>
-<script src="js/render.js?v=7"></script>
-<script src="js/ui.js?v=7"></script>
+<script src="js/data.js?v=8"></script>
+<script src="js/world.js?v=8"></script>
+<script src="js/sim.js?v=8"></script>
+<script src="js/atlas.js?v=8"></script>
+<script src="js/gl.js?v=8"></script>
+<script src="js/render.js?v=8"></script>
+<script src="js/ui.js?v=8"></script>
 <!-- Amajing Portal: catat waktu main, rekor, koin. Hanya aktif di situs yang punya folder portal. -->
 <script>window.AMJ_GAME='dunia';if(location.protocol.indexOf('http')===0&&location.pathname.split('/').length>2)(function(d){var s=d.createElement('script');s.async=true;s.src='../5bip-xdq3-ghj1/sdk.js?h='+Math.floor(Date.now()/864e5);d.head.appendChild(s)})(document)</script>
 </body>
