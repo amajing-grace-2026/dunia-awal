@@ -113,7 +113,15 @@ function stamp() {
   return { y, doy, hr: Math.floor((S.simTime / 3600) % 24) };
 }
 // imp: 3 selalu, 2 penting (dibatasi longgar), 1 biasa (sampel), 0 pikiran
-function log(type, text, imp = 1) {
+// saat waktu melaju, jenis berita yang sama diberi jeda (detik nyata); yang terlewat tetap terhitung di rangkuman tahunan
+const GAP = { lahir: 10, nikah: 14, mati: 10, celaka: 25, alam: 14, alat: 30, seni: 25, sosial: 22, sakit: 25, sehat: 25, bangun: 22, kerja: 22, pikir: 20, lapar: 25, jelajah: 25, ternak: 25, riset: 30 };
+function log(type, text, imp = 1, must = false) {
+  if (!must && GAP[type] && (S.auto || fast()) && popCount() > 6) {
+    const at = S.logAt || (S.logAt = {});
+    if (Math.abs(S.real - (at[type] ?? -99)) < GAP[type]) return false;
+    if (imp === 1 && S.budget < 1 || imp === 2 && S.impBudget < 1 || !imp && S.thoughtBudget < 1) return false;
+    at[type] = S.real;
+  }
   if (imp === 2) { if (S.impBudget < 1) return false; S.impBudget--; }
   else if (imp === 1) { if (S.budget < 1) return false; S.budget--; }
   else if (imp === 0) { if (S.thoughtBudget < 1) return false; S.thoughtBudget--; }
@@ -142,7 +150,7 @@ function advance(realDt) {
   if (S.choice) { choiceWait(realDt); return; } // dunia menunggu keputusan pemain
   S.real += realDt;
   guardReal(realDt); if (S.auto) autoStep(realDt);
-  const q = S.auto ? 0.22 : fast() ? 0.3 : 1; // saat waktu melaju, hanya kisah yang berarti yang ditulis
+  const q = S.auto || fast() ? 0.15 : 1; // saat waktu melaju, hanya kisah yang berarti yang ditulis
   S.budget = Math.min(5, S.budget + realDt * 2.2 * q);
   S.impBudget = Math.min(10, S.impBudget + realDt * 5 * q);
   S.thoughtBudget = Math.min(2, S.thoughtBudget + realDt * 0.7 * q);
@@ -162,8 +170,21 @@ function advance(realDt) {
 
 function season() { return SEASONS[Math.floor((S.day % YEAR_DAYS) / 91.25)]; }
 
+// Masa genting: terlalu sedikit perempuan atau laki-laki muda untuk meneruskan keturunan.
+function frailDay() {
+  let f = 0, m = 0, g = 0, b = 0; // g, b: anak perempuan & laki-laki
+  for (const h of S.alive) if (h.alive && ageY(h) < 40) { const kid = ageY(h) < 20; if (h.sex === 'P') { f++; if (kid) g++; } else { m++; if (kid) b++; } }
+  const was = S.frail;
+  S.frail = S.day > 12 * YEAR_DAYS && (popCount() < 12 || f < 3 || m < 2) ? { g, b } : null;
+  if (S.frail && !was && S.day - (S.frailAt ?? -1e9) > 15 * YEAR_DAYS) {
+    S.frailAt = S.day; pulse(2);
+    log('alam', `⚠️ Masa genting: tinggal ${popCount()} manusia di dunia. Mereka saling menjaga lebih erat dan berharap lahirnya anak-anak baru.`, 3, true);
+  }
+}
+
 function dailyTick() {
   S.day++;
+  if (S.day % 10 === 0 || !S.alive.length) frailDay();
   const doy = S.day % YEAR_DAYS, se = season();
   if (doy === 0) yearEnd();
   weatherDay(se, doy);
@@ -250,7 +271,7 @@ function weatherDay(se, doy) {
   if (w.type === 'badai salju' && S.rnd() < 0.3) log('alam', '🌨️ Badai salju menerjang. Semua orang meringkuk mencari kehangatan.', 1);
 }
 
-function disaster(text, imp = 3) { pulse(2); S.stats.disasters.push({ day: S.day, text }); log('alam', text, imp); }
+function disaster(text, imp = 3) { pulse(2); S.stats.disasters.push({ day: S.day, text }); log('alam', text, imp, text.startsWith('☣️')); }
 
 function flood(at) {
   const hit = at ? [at] : S.villages.filter(v => v.alive && v.waterD < 70);
@@ -567,7 +588,7 @@ function humanDay(h, se, doy) {
     if (pa && pa.alive && S.day - h.lastBirth > 420) {
       const vCap = 30 + Math.min(110, v.fields * 1.6 + (v.herd.kambing + v.herd.sapi) * 0.3);
       const capF = Math.max(0.03, 1 - popCount() / worldCap()) * clamp(1.4 - v.pop / vCap, 0.08, 1);
-      const p = 0.0075 * (1 - h.hunger) * (0.55 + h.happy * 0.6) * (age > 37 ? 0.45 : 1) * capF * vmod(v, 'bayi');
+      const p = 0.0075 * (1 - h.hunger) * (0.55 + h.happy * 0.6) * (age > 37 ? 0.45 : 1) * capF * vmod(v, 'bayi') * (S.frail ? 2 : 1);
       if (S.rnd() < p) {
         h.preg = { due: S.day + 270 + ((gauss() * 8) | 0), father: pa.id };
         if (notable(h) || popCount() < 20) log('lahir', `🤰 ${h.name} mengandung anak ${pa.name}. Kabar bahagia menyebar.`, popCount() < 20 ? 3 : 2);
@@ -779,11 +800,12 @@ function related(a, b) {
 }
 function marriageDay() {
   const singles = S.alive.filter(h => !h.partner && h.alive && ((h.sex === 'P' && ageY(h) >= 16 && ageY(h) <= 45) || (h.sex === 'L' && ageY(h) >= 18 && ageY(h) <= 60)) && (!h.widowed || h.grief < 0.25));
-  const women = singles.filter(h => h.sex === 'P'), men = singles.filter(h => h.sex === 'L');
+  let women = singles.filter(h => h.sex === 'P'); const men = singles.filter(h => h.sex === 'L');
   if (!women.length || !men.length) return;
+  if (S.frail && S.alive.some(h => h.alive && h.sex === 'P' && ageY(h) < 38 && !h.partner)) women = women.filter(w => ageY(w) < 38); // yang masih bisa punya anak didahulukan
   for (const w of women) {
-    if (S.rnd() > (popCount() < 16 ? 0.06 : 0.02) * (0.5 + w.traits.soc)) continue;
-    let cands = men.filter(m => !m.partner && related(w, m) < 2 && Math.abs(ageY(m) - ageY(w)) < 20);
+    if (S.rnd() > (popCount() < 16 || S.frail ? 0.06 : 0.02) * (0.5 + w.traits.soc)) continue;
+    let cands = men.filter(m => !m.partner && related(w, m) < 2 && Math.abs(ageY(m) - ageY(w)) < (S.frail ? 35 : 20));
     const nonSib = cands.filter(m => related(w, m) === 0);
     if (nonSib.length) cands = nonSib;
     if (!cands.length) continue;
@@ -824,10 +846,11 @@ function giveBirth(mo) {
   mo.preg = null; mo.lastBirth = S.day;
   const names = [];
   for (let i = 0; i < n; i++) {
-    const sex = founder ? (i === 0 ? 'L' : 'P') : S.rnd() < 0.51 ? 'L' : 'P';
+    const F = S.frail, pL = F && F.g !== F.b ? (F.g > F.b ? 0.85 : 0.15) : 0.51; // masa genting: anak laki-laki & perempuan cenderung seimbang
+    const sex = founder ? (i === 0 ? 'L' : 'P') : S.rnd() < pL ? 'L' : 'P';
     const k = makeHuman({ name: genName(sex, S.rnd), sex, age: 0, vil: mo.vil, hh: mo.hh, x: mo.x, y: mo.y, gen: Math.max(mo.gen, fa ? fa.gen : 0) + 1, father: fa ? fa.id : 0, mother: mo.id, fa, mo });
     mo.kids.push(k.id); if (fa) fa.kids.push(k.id);
-    names.push(k);
+    names.push(k); if (F) sex === 'L' ? F.b++ : F.g++;
     S.stats.born++; S.stats.yearAgg.born++;
   }
   mo.happy = Math.min(1, mo.happy + 0.3); if (fa) fa.happy = Math.min(1, fa.happy + 0.25);
@@ -840,10 +863,13 @@ function giveBirth(mo) {
   if (S.rnd() < 0.014 * (1 - med) * (ageY(mo) > 38 ? 1.8 : 1)) die(mo, 'melahirkan', 'saat melahirkan');
 }
 
+// harapan terakhir: tanpa orang ini, manusia tak mungkin punya keturunan lagi
+const lastHope = h => popCount() < 24 && ageY(h) < 45 && S.alive.filter(o => o !== h && o.alive && o.sex === h.sex && ageY(o) < 40).length < 2;
 function die(h, cause, detail) {
   if (!h.alive) return;
   // Masa perintisan: saat manusia masih sangat sedikit, celaka fatal (kecuali pada bayi) jadi "nyaris tewas"
-  if (popCount() < 16 && ageY(h) >= 1 && ['lapar', 'dingin', 'buas', 'celaka', 'tenggelam', 'bencana', 'tikai', 'penyakit', 'melahirkan', 'bayi'].includes(cause) && S.rnd() < 0.98) {
+  const hope = lastHope(h);
+  if ((popCount() < 16 || S.frail || hope) && (ageY(h) >= 1 || S.frail || hope) && ['lapar', 'dingin', 'buas', 'celaka', 'tenggelam', 'bencana', 'tikai', 'penyakit', 'melahirkan', 'bayi'].includes(cause) && (hope || S.rnd() < 0.98)) {
     h.injured = 20; h.fear = 0.8; h.fearFor = 'nyaris tewas karena ' + detail; h.health = Math.max(0.3, h.health - 0.3);
     if (h.sick) h.sick.days = 1;
     log('celaka', `😰 ${h.name} nyaris tewas — ${detail} — namun berhasil selamat dan perlahan pulih.`, 3);
@@ -858,7 +884,7 @@ function die(h, cause, detail) {
   if (!S.deathSeen) { S.deathSeen = true; milestone(`Kematian pertama: ${h.name} (${detail})`); updateAvailTechs(); }
   const ageTxt = age < 1 ? `${Math.max(1, Math.round(age * 12))} bulan` : `${Math.floor(age)} tahun`;
   const imp = notable(h) || popCount() < 25 ? 3 : bigWorld() && fast() ? 1 : 2;
-  log('mati', `🕯️ ${h.name} wafat pada usia ${ageTxt} — ${detail}.${h.gen === 1 ? ' Seluruh keturunannya berduka.' : ''}`, imp);
+  log('mati', `🕯️ ${h.name} wafat pada usia ${ageTxt} — ${detail}.${h.gen === 1 ? ' Seluruh keturunannya berduka.' : ''}`, imp, h.gen === 1 || h.leader);
   if (h.name === 'Adam' || h.name === 'Hawa') if (h.gen === 1) milestone(`${h.name} wafat pada usia ${Math.floor(age)} tahun (${detail})`);
   // duka keluarga
   const fam = [h.partner, h.father, h.mother, ...h.kids].map(id => S.byId.get(id)).filter(x => x && x.alive);
@@ -1009,7 +1035,7 @@ function assignJob(h) {
   if (old === best.id) return;
   h.job = best.id;
   const st2 = v.jobStats; if (st2) { st2.counts[best.id] = (st2.counts[best.id] || 0) + 1; if (!best.food) st2.spec++; if (old) { st2.counts[old]--; if (!JOB[old].food) st2.spec--; } }
-  if (!best.food && first('job_' + best.id, `${best.icon} ${best.name} pertama: ${h.name}`)) log('kerja', `${best.icon} ${h.name} menjadi ${best.name.toLowerCase()} pertama di dunia.`, 3);
+  if (!best.food && first('job_' + best.id, `${best.icon} ${best.name} pertama: ${h.name}`)) log('kerja', `${best.icon} ${h.name} menjadi ${best.name.toLowerCase()} pertama di dunia.`, 3, true);
   else if (old && (h.gen <= 2 || S.rnd() < 0.03)) log('kerja', `👷 ${h.name} beralih profesi dari ${JOB[old].name.toLowerCase()} menjadi ${best.name.toLowerCase()}.`, 1);
 }
 function tradeYear() {
@@ -1068,7 +1094,7 @@ function wantOf(h, age, hh) {
 function endSim(reason) {
   if (S.over) return;
   S.over = true; S.endReason = reason;
-  if (reason === 'punah') log('mati', '⚫ Manusia terakhir telah tiada. Dunia kembali sunyi, hanya angin dan hewan yang tersisa.', 3);
+  if (reason === 'punah') log('mati', '⚫ Manusia terakhir telah tiada. Dunia kembali sunyi, hanya angin dan hewan yang tersisa.', 3, true);
   else log('era', `⏹️ ${reason === 'manual' ? 'Simulasi dihentikan' : 'Waktu simulasi habis'} setelah ${yearOf(S.day)} tahun dunia berjalan.`, 3);
   S.stats.popHist.push({ y: yearOf(S.day), pop: popCount(), tech: S.tech.size, vil: S.villages.filter(v => v.alive).length });
   if (typeof onSimEnd === 'function') onSimEnd(reason);
