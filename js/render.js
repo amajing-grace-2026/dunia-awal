@@ -133,7 +133,7 @@ const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
 function renderFrame(cv, g, realDt) {
   VIS.t += realDt;
   const cw = cv.width, ch = cv.height, dpr = pxr();
-  const sp = SPEEDS[S.speedIdx].f;
+  const sp = rate();
   const cycle = false; // satu hari = 1 detik: siang-malam nyata hanya akan berkedip
   const hr = (S.simTime / 3600) % 24;
   const light = cycle ? daylight(hr) : 1;

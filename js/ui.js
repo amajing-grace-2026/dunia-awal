@@ -7,36 +7,42 @@ const cv = $('cv'), g = cv.getContext('2d');
 let seed = (Math.random() * 1e9) | 0;
 
 function boot(newSeed) {
-  const unlimited = !!(S && S.unlimited), speedIdx = S ? S.speedIdx : 0;
-  seed = newSeed;
-  initSim(seed);
-  S.unlimited = unlimited; S.speedIdx = speedIdx; // pilihan pemain tetap berlaku di dunia baru
-  $('btnInf').classList.toggle('on', unlimited);
+  const keep = S ? { unlimited: S.unlimited, speedIdx: S.speedIdx, auto: S.auto } : {};
+  initSim(newSeed); Object.assign(S, keep); // pilihan pemain tetap berlaku di dunia baru
+  showWorld();
+}
+function showWorld() {
+  seed = S.seed;
+  $('btnInf').classList.toggle('on', S.unlimited);
   $('btnPause').textContent = '▶ Jalankan';
   buildTerrain();
-  camReset(); dirReset();
+  camReset(); dirReset(); DIR.seen = S.focus ? S.focus.n : 0;
   UI.selected = 0; UI.selAnimal = null; UI.selVillage = null;
-  $('log').innerHTML = '';
+  $('log').innerHTML = ''; if (S.story.length) { S.logQueue = S.story.concat(S.logQueue); S.story = []; UI.old = true; }
   $('seedIn').value = seed;
   $('techT').textContent = TECHS.length;
-  renderSpeeds(); updateSide(true); flushLog();
+  renderSpeeds(); updateSide(true); flushLog(); UI.old = false;
 }
 
 // ===== kecepatan =====
 function renderSpeeds() {
-  $('speeds').innerHTML = SPEEDS.map((s, i) => `<button data-i="${i}" class="${i === S.speedIdx ? 'on' : ''}">${s.label}<small>${s.desc}</small></button>`).join('');
+  $('speeds').innerHTML = `<button data-i="a" class="${S.auto ? 'on' : ''}" title="Waktu melaju saat sepi dan melambat saat ada peristiwa">✨ Pintar<small>ikut peristiwa</small></button>` + SPEEDS.map((s, i) => `<button data-i="${i}" class="${!S.auto && i === S.speedIdx ? 'on' : ''}">${s.label}<small>${s.desc}</small></button>`).join('');
 }
 $('speeds').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  S.speedIdx = +b.dataset.i; renderSpeeds();
-  log('statistik', `⏩ Kecepatan diubah: ${SPEEDS[S.speedIdx].desc}.`, 3);
+  setSpeed(b.dataset.i);
 });
+function setSpeed(i) {
+  S.auto = i === 'a'; if (S.auto) { S.autoF = 20 * DAY; S.quiet = 0; S.holdT = 0; } else S.speedIdx = +i;
+  renderSpeeds();
+  log('statistik', S.auto ? '✨ Kecepatan pintar: waktu melaju saat sepi dan melambat saat ada peristiwa.' : `⏩ Kecepatan diubah: ${SPEEDS[S.speedIdx].desc}.`, 3);
+}
 $('btnPause').onclick = () => {
   if (S.over) return;
   S.paused = !S.paused; $('btnPause').textContent = S.paused ? '▶ Lanjut' : '⏸ Jeda';
 };
 $('btnEnd').onclick = () => { if (!S.over && confirm('Akhiri simulasi sekarang dan lihat ringkasan?')) endSim('manual'); };
-$('btnStart').onclick = () => { $('startModal').hidden = true; S.paused = false; $('btnPause').textContent = '⏸ Jeda'; };
+$('btnStart').onclick = startNew;
 $('btnInf').onclick = () => {
   if (S.over) { resumeWorld(); return; }
   S.unlimited = !S.unlimited; $('btnInf').classList.toggle('on', S.unlimited);
@@ -67,11 +73,14 @@ document.querySelectorAll('.filt').forEach(b => b.onclick = () => {
 });
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (!$('startModal').hidden) { if (e.code === 'Space') { e.preventDefault(); $('btnStart').click(); } return; }
+  if (!$('startModal').hidden) { if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); ($('lanjut').hidden ? $('btnStart') : $('btnLanjut')).click(); } return; }
   if (!$('endModal').hidden) { if (e.code === 'Escape') $('endModal').hidden = true; return; }
+  if (!$('pulangModal').hidden) return;
+  if (guardKey(e)) { e.preventDefault(); return; }
   if (e.code === 'Space') { e.preventDefault(); $('btnPause').click(); }
   if (TURN[e.code] || PAN[e.code]) { e.preventDefault(); HOLD.add(e.code); }
-  if (/^Digit[1-6]$/.test(e.code)) { S.speedIdx = +e.code.slice(5) - 1; renderSpeeds(); }
+  if (/^Digit[1-6]$/.test(e.code)) setSpeed(+e.code.slice(5) - 1);
+  if (e.code === 'Digit0') setSpeed('a');
 });
 
 // ===== kanvas: ukuran, zoom, geser, klik =====
@@ -132,6 +141,7 @@ cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); pinch0 = 0
 function pickAt(e) {
   const dpr = pxr(), r = cv.getBoundingClientRect(), v = VIS.view;
   const px = (e.clientX - r.left) * dpr, py = (e.clientY - r.top) * dpr;
+  if (KUASA.pick) { castAt(px, py); return; }
   const zl = clamp(Math.pow(cam.zoom, 0.62), 0.8, 4.6), up = GLR.ok ? 8 * dpr * zl / v.sc : 0;
   const tol = 14 * dpr * zl / v.sc, near = (o, lift) => { const q = proj(o.x, o.y, lift); return ((q[0] - px) ** 2 + (q[1] - py) ** 2) / v.sc ** 2; };
   let best = null, bd = tol * tol;
@@ -145,8 +155,8 @@ function pickAt(e) {
 
 // ===== log kisah =====
 const FILT = {
-  all: () => true, imp: e => e.imp >= 3, life: e => ['lahir', 'mati', 'nikah'].includes(e.type),
-  temu: e => ['temu', 'alat', 'era', 'bangun', 'riset'].includes(e.type), pikir: e => e.type === 'pikir', alam: e => ['alam', 'desa', 'statistik', 'era', 'jelajah', 'ternak'].includes(e.type),
+  all: () => true, imp: e => e.imp >= 3 && e.type !== 'statistik', life: e => ['lahir', 'mati', 'nikah'].includes(e.type),
+  temu: e => ['temu', 'alat', 'era', 'bangun', 'riset'].includes(e.type), pikir: e => e.type === 'pikir', alam: e => ['alam', 'desa', 'statistik', 'era', 'jelajah', 'ternak'].includes(e.type), pilih: e => e.type === 'pilihan',
 };
 function stampTxt(e) { return `Th ${e.y} · H${e.doy + 1}`; }
 function flushLog() {
@@ -154,13 +164,14 @@ function flushLog() {
   const box = $('log'), atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   const frag = document.createDocumentFragment();
   for (const e of S.logQueue) {
-    if (e.type === 'temu' || e.type === 'era' || (e.type === 'mati' && /^🕯️ (Adam|Hawa) wafat/.test(e.text))) banner(e);
+    S.story.push(e); if (!UI.old) if (e.type === 'temu' || e.type === 'era' || (e.type === 'mati' && /^🕯️ (Adam|Hawa) wafat/.test(e.text))) banner(e);
     const d = document.createElement('div');
     d.className = `le t-${e.type} imp${e.imp}`; d.dataset.type = e.type; d.dataset.imp = e.imp;
     d.innerHTML = `<time>${stampTxt(e)}</time><div></div>`; d.lastChild.textContent = e.text;
     if (!FILT[UI.filter](e)) d.hidden = true;
     frag.appendChild(d);
   }
+  if (S.story.length > 260) S.story.splice(0, S.story.length - 200);
   const types = new Set(S.logQueue.map(e => e.type));
   S.logQueue.length = 0;
   box.appendChild(frag);
@@ -280,7 +291,7 @@ function dirSet(on) {
   if (on) { DIR.t = 0; cam.manual = false; cam.follow = 0; UI.selected = 0; } else { $('dirCap').hidden = true; DIR.to = null; }
 }
 function dirStep(dt) {
-  if (!DIR.on || !$('startModal').hidden || !$('endModal').hidden || S.paused || S.over) return;
+  if (!DIR.on || !$('startModal').hidden || !$('endModal').hidden || !$('pulangModal').hidden || S.paused || S.over) return;
   DIR.t -= dt;
   const f = S.focus, wide = () => ({ x: 0, y: 0, zoom: 1 });
   if (f && f.n !== DIR.seen && (DIR.t <= 0 || (DIR.to && !DIR.to.ev && DIR.to.age > 3))) {
@@ -334,7 +345,7 @@ function frame(t) {
   if (cv.width < 10) resize();
   dirStep(dt); holdStep(dt); bannerStep(dt);
   renderFrame(cv, g, S.paused ? dt * 0.3 : dt);
-  flushLog();
+  flushLog(); guardUI(dt);
   const left = S.unlimited ? S.real : Math.max(0, MAX_REAL_SECONDS - S.real);
   $('timer').textContent = `${S.unlimited ? '∞ ' : ''}${String(Math.floor(left / 60)).padStart(2, '0')}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
   $('timer').classList.toggle('low', !S.unlimited && left < 60);
@@ -350,6 +361,7 @@ function frame(t) {
 
 // ===== ringkasan akhir =====
 function onSimEnd(reason) {
+  if (reason === 'punah') DB.del(); else saveNow();
   $('btnPause').textContent = '⏹ Selesai';
   setTimeout(() => { if (!S.over) return; flushLog(); showSummary(reason); }, 300);
 }
@@ -419,6 +431,7 @@ function showSummary(reason) {
     <p>${Object.entries(S.research || {}).filter(([id]) => !S.tech.has(id)).map(([id, r]) => [TECH[id], Math.min(99, Math.round(r.p / techCost(TECH[id]) / r.need * 100))]).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([t, p]) => `${t.icon} ${t.name} (${p}%)`).join(' · ') || '—'}</p>
     <h2>Pekerjaan penduduk (akhir simulasi)</h2>
     <p>${Object.entries(S.jobCount || {}).sort((a, b) => b[1] - a[1]).map(([id, n]) => `${JOB[id].icon} ${JOB[id].name}: <b>${n}</b>`).join(' · ') || '—'}</p>
+    ${S.guard.hist.length ? `<h2>Jejak keputusanmu</h2>${jejakHTML(S.guard.hist)}` : ''}
     <h2>Garis waktu peristiwa penting</h2>
     <ul class="tl">${st.milestones.filter(m => !m.text.includes('ditemukan oleh')).map(m => `<li><time>Th ${yearOf(m.day)}</time>${m.text}</li>`).join('')}</ul>
     <div class="actions">
@@ -430,7 +443,7 @@ function showSummary(reason) {
   $('endModal').hidden = false;
   drawSumChart();
   if ($('sGo')) $('sGo').onclick = resumeWorld;
-  $('sNew').onclick = () => { $('endModal').hidden = true; boot((Math.random() * 1e9) | 0); $('startModal').hidden = false; $('btnPause').textContent = '▶ Jalankan'; };
+  $('sNew').onclick = () => { $('endModal').hidden = true; boot((Math.random() * 1e9) | 0); startScreen(); };
   $('sLook').onclick = () => { $('endModal').hidden = true; };
   $('sDl').onclick = () => {
     const txt = $('endCard').innerText.replace(/\n{3,}/g, '\n\n');
@@ -471,5 +484,5 @@ window.__dunia = {
 
 glInit();
 resize();
-boot(seed);
+boot(seed); startScreen();
 requestAnimationFrame(frame);

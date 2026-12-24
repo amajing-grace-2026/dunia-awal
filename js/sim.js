@@ -14,7 +14,7 @@ function initSim(seed) {
   const world = genWorld(seed);
   S = {
     seed, world, rnd: mulberry32(seed ^ 0x9e3779b9),
-    simTime: 6 * 3600, day: 0, real: 0, speedIdx: 0, paused: true, over: false, lag: false,
+    simTime: 6 * 3600, day: 0, real: 0, speedIdx: 0, auto: true, autoF: DAY, paused: true, over: false, lag: false, unlimited: true,
     humans: [], alive: [], byId: new Map(), nextId: 1,
     households: new Map(), nextHH: 1, villages: [],
     tech: new Set(), techLog: [], availTechs: [], lightning: 0, deathSeen: false,
@@ -28,6 +28,7 @@ function initSim(seed) {
     fx: [], focus: null, logQueue: [], budget: 4, impBudget: 8, thoughtBudget: 1,
   };
   S.floraCount0 = S.flora.length;
+  guardInit();
 
   // Taman awal: tepi danau
   const L = world.lake;
@@ -124,6 +125,7 @@ function log(type, text, imp = 1) {
 function fx(t, o, text, more) {
   const e = { t, x: o.x, y: o.y, ...more };
   if (S.fx.length < 40) S.fx.push(e);
+  guardGain(t); if (text) pulse(PULSE2.has(t) ? 2 : 1);
   if (text) S.focus = { ...e, id: o.name && o.traits ? o.id : 0, text, n: (S.focus ? S.focus.n : 0) + 1 };
 }
 function milestone(text) { S.stats.milestones.push({ day: S.day, text }); }
@@ -131,23 +133,28 @@ function first(key, text) { if (S.stats.firstOf[key]) return false; S.stats.firs
 const popCount = () => S.alive.length;
 const notable = h => h.gen <= 2 || h.inventions.length > 0 || h.leader;
 const bigWorld = () => popCount() > 45;
-const fast = () => SPEEDS[S.speedIdx].f >= SPEEDS[3].f;
+const rate = () => S.auto ? S.autoF : SPEEDS[S.speedIdx].f; // detik dunia per detik nyata
+const fast = () => rate() >= SPEEDS[3].f;
 
 // ===== Waktu =====
 function advance(realDt) {
   if (S.paused || S.over) return;
+  if (S.choice) { choiceWait(realDt); return; } // dunia menunggu keputusan pemain
   S.real += realDt;
-  S.budget = Math.min(5, S.budget + realDt * 2.2);
-  S.impBudget = Math.min(10, S.impBudget + realDt * 5);
-  S.thoughtBudget = Math.min(2, S.thoughtBudget + realDt * 0.7);
-  const target = S.simTime + realDt * SPEEDS[S.speedIdx].f;
-  const t0 = performance.now();
+  guardReal(realDt); if (S.auto) autoStep(realDt);
+  const q = S.auto ? 0.22 : fast() ? 0.3 : 1; // saat waktu melaju, hanya kisah yang berarti yang ditulis
+  S.budget = Math.min(5, S.budget + realDt * 2.2 * q);
+  S.impBudget = Math.min(10, S.impBudget + realDt * 5 * q);
+  S.thoughtBudget = Math.min(2, S.thoughtBudget + realDt * 0.7 * q);
+  const target = S.simTime + realDt * rate();
+  const t0 = performance.now(), rate0 = S.autoF;
   S.lag = false;
   while (Math.floor(target / DAY) > S.day) {
     dailyTick();
     if (S.over) return;
     if (performance.now() - t0 > 28) { S.lag = true; S.simTime = (S.day + 0.999) * DAY; break; }
     S.simTime = S.day * DAY + 1;
+    if (S.auto && S.autoF < rate0) return; // ada peristiwa: berhenti melaju di hari ini juga
   }
   if (!S.lag) S.simTime = target;
   if (S.real >= MAX_REAL_SECONDS && !S.unlimited) endSim('waktu');
@@ -160,6 +167,7 @@ function dailyTick() {
   const doy = S.day % YEAR_DAYS, se = season();
   if (doy === 0) yearEnd();
   weatherDay(se, doy);
+  guardDay();
   ecologyDay(se);
   for (const v of S.villages) { v.pop = 0; v.sick = 0; v.farmersToday = 0; }
   for (const h of S.alive) { const v = S.villages[h.vil]; v.pop++; if (h.sick) v.sick++; }
@@ -185,11 +193,14 @@ function dailyTick() {
 function yearEnd() {
   const y = yearOf(S.day) - 1, A = S.stats.yearAgg;
   S.stats.popHist.push({ y, pop: popCount(), tech: S.tech.size, vil: S.villages.filter(v => v.alive).length });
-  if (fast() && (A.born || A.died)) {
+  if (!fast() || S.real - (S.sumAt || -99) >= 20) {
+   if (fast() && (A.born || A.died)) {
+    S.sumAt = S.real; const y0 = A.from || y;
     const cs = Object.entries(A.causes).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${n} ${CAUSES[k]}`).join(', ');
-    log('statistik', `📊 Rangkuman tahun ${y}: ${A.born} bayi lahir, ${A.died} orang wafat${cs ? ' (' + cs + ')' : ''}. Populasi kini ${popCount()} jiwa.`, 3);
+    log('statistik', `📊 Rangkuman tahun ${y0 < y ? y0 + '–' + y : y}: ${A.born} bayi lahir, ${A.died} orang wafat${cs ? ' (' + cs + ')' : ''}. Populasi kini ${popCount()} jiwa.`, 3);
+   }
+   S.stats.yearAgg = { born: 0, died: 0, causes: {}, from: y + 1 };
   }
-  S.stats.yearAgg = { born: 0, died: 0, causes: {} };
   // rasa hormat & pemimpin
   for (const v of S.villages) if (v.alive && (v.pop >= 25 || has('hukum'))) electLeader(v);
   jobYear();
@@ -239,20 +250,21 @@ function weatherDay(se, doy) {
   if (w.type === 'badai salju' && S.rnd() < 0.3) log('alam', '🌨️ Badai salju menerjang. Semua orang meringkuk mencari kehangatan.', 1);
 }
 
-function disaster(text, imp = 3) { S.stats.disasters.push({ day: S.day, text }); log('alam', text, imp); }
+function disaster(text, imp = 3) { pulse(2); S.stats.disasters.push({ day: S.day, text }); log('alam', text, imp); }
 
-function flood() {
-  const hit = S.villages.filter(v => v.alive && v.waterD < 70);
+function flood(at) {
+  const hit = at ? [at] : S.villages.filter(v => v.alive && v.waterD < 70);
   if (!hit.length) return;
   const v = pick(hit);
   disaster(`🌊 Banjir besar! Sungai meluap dan merendam ${v.name}. Persediaan makanan hanyut.`);
   for (const hh of S.households.values()) if (hh.vil === v.id) { hh.food *= 0.4; if (S.rnd() < 0.3) hh.shelter = Math.max(0, hh.shelter - 1); }
   for (const h of S.alive) if (h.vil === v.id && S.rnd() < 0.004 + (ageY(h) < 6 ? 0.008 : 0)) die(h, 'bencana', 'terseret banjir');
 }
-function forestFire() {
+function forestFire(at) {
   const trees = S.flora.filter(f => f.alive && (f.kind === 'pohon' || f.kind === 'pinus'));
   if (!trees.length) return;
-  const c = pick(trees), rad = 90 + S.rnd() * 90;
+  const nearT = at ? trees.filter(f => { const d = Math.hypot(f.x - at.x, f.y - at.y); return d > 150 && d < 420; }) : [];
+  const c = pick(nearT.length ? nearT : trees), rad = 90 + S.rnd() * 90;
   let n = 0;
   for (const f of S.flora) if (f.alive && Math.hypot(f.x - c.x, f.y - c.y) < rad && S.rnd() < 0.8) { f.alive = false; n++; }
   S.burns = S.burns || []; S.burns.push({ x: c.x, y: c.y, r: rad, day: S.day });
@@ -334,7 +346,7 @@ function tryInvent(h, task) {
   r.acc += c; if (S.rnd() < c / r.acc * 3) r.lead = h.id;
 }
 function researchDay() {
-  const lit = (has('tulisan') ? 1.25 : 1) * (has('kertas') ? 1.15 : 1) * (has('cetak') ? 1.4 : 1) * (has('ilmiah') ? 1.6 : 1) * (has('listrik') ? 1.15 : 1) * (has('komputer') ? 1.4 : 1) * (has('internet') ? 1.4 : 1) * (has('ai') ? 1.5 : 1);
+  const lit = (has('tulisan') ? 1.25 : 1) * (has('kertas') ? 1.15 : 1) * (has('cetak') ? 1.4 : 1) * (has('ilmiah') ? 1.6 : 1) * (has('listrik') ? 1.15 : 1) * (has('komputer') ? 1.4 : 1) * (has('internet') ? 1.4 : 1) * (has('ai') ? 1.5 : 1) * wmod('ilmu');
   for (const id in S.rDay) {
     if (S.tech.has(id)) continue;
     const r = S.research[id], t = TECH[id];
@@ -346,7 +358,7 @@ function researchDay() {
       if (ld && ld.alive && t.idx >= 12) log('riset', `🧪 ${ld.name} bereksperimen menuju ${t.icon} ${t.name} (±${stage * 25}%): ${pick(RESEARCH_FAIL)}.`, t.idx >= 40 ? 2 : 1);
     }
     // Masyarakat belum "siap" sebelum ~90% dari tahun target: kemajuan tertahan di ambang penemuan
-    if (r.p >= cost && S.day / YEAR_DAYS < t.yr * 0.9) { r.p = cost * 0.97; continue; }
+    if (r.p >= cost && S.day / YEAR_DAYS < t.yr * (r.gate || 0.9)) { r.p = cost * 0.97; continue; }
     if (r.p >= cost) { let ld = S.byId.get(r.lead); if (!ld || !ld.alive) ld = pick(S.alive.filter(x => ageY(x) >= 14)) || pick(S.alive); if (ld) discover(ld, t); }
   }
   S.rDay = {};
@@ -365,7 +377,7 @@ function discover(h, t) {
   if (t.id === 'berteduh') for (const hh of S.households.values()) if (hh.shelter < 1 && hh.vil === h.vil) hh.build = 0.5;
   // era
   const era = currentEra();
-  if (era.id !== S.era) { if (S.era) { log('era', `🏛️ ERA BARU: Dunia memasuki ${era.name}.`, 3); milestone(`Memasuki ${era.name}`); } S.era = era.id; }
+  if (era.id !== S.era) { if (S.era) { pulse(2); log('era', `🏛️ ERA BARU: Dunia memasuki ${era.name}.`, 3); milestone(`Memasuki ${era.name}`); } S.era = era.id; }
   updateAvailTechs();
 }
 function currentEra() {
@@ -501,7 +513,7 @@ function humanDay(h, se, doy) {
   } else {
     const crowd = Math.min(1, v.pop / 150), contag = v.pop ? v.sick / v.pop : 0;
     let p = 0.0007 + (se.name === 'Dingin' ? 0.0012 : 0) + crowd * 0.0012 + contag * 0.05 + (v.epidemic ? 0.01 : 0);
-    if (has('memasak')) p *= 0.75; if (has('pengobatan')) p *= 0.7; if (has('vaksin')) p *= 0.5; if (has('lampu')) p *= 0.9; if (h.hunger > 0.5) p *= 1.6;
+    if (has('memasak')) p *= 0.75; if (has('pengobatan')) p *= 0.7; if (has('vaksin')) p *= 0.5; if (has('lampu')) p *= 0.9; if (h.hunger > 0.5) p *= 1.6; p *= vmod(v, 'sakit');
     if (age < 5) p *= 1.2;
     if (S.rnd() < p) {
       let pool = DISEASES.filter(d => (!d.crowd || v.pop > 50 || v.epidemic) && (!d.cold || se.name !== 'Panas'));
@@ -555,7 +567,7 @@ function humanDay(h, se, doy) {
     if (pa && pa.alive && S.day - h.lastBirth > 420) {
       const vCap = 30 + Math.min(110, v.fields * 1.6 + (v.herd.kambing + v.herd.sapi) * 0.3);
       const capF = Math.max(0.03, 1 - popCount() / worldCap()) * clamp(1.4 - v.pop / vCap, 0.08, 1);
-      const p = 0.0075 * (1 - h.hunger) * (0.55 + h.happy * 0.6) * (age > 37 ? 0.45 : 1) * capF;
+      const p = 0.0075 * (1 - h.hunger) * (0.55 + h.happy * 0.6) * (age > 37 ? 0.45 : 1) * capF * vmod(v, 'bayi');
       if (S.rnd() < p) {
         h.preg = { due: S.day + 270 + ((gauss() * 8) | 0), father: pa.id };
         if (notable(h) || popCount() < 20) log('lahir', `🤰 ${h.name} mengandung anak ${pa.name}. Kabar bahagia menyebar.`, popCount() < 20 ? 3 : 2);
@@ -694,7 +706,7 @@ function perform(h, task, age, v, hh, se) {
     }
     case 'istirahat': h.energy = 1; break;
   }
-  hh.food += food;
+  hh.food += food * vmod(v, 'pangan');
 }
 
 function addField(v) {
@@ -892,6 +904,23 @@ function monthlyVillage(se) {
   }
   // pikiran Adam/Hawa
 }
+function findSite(tries = 60, minD = 220) {
+  let best = null, bs = -1;
+  for (let k = 0; k < tries; k++) {
+    const p = randLand(S.world, S.rnd, t => t === 4 || t === 9 || t === 5 || t === 3, 50); if (!p) continue;
+    const dv = Math.min(...S.villages.filter(x => x.alive).map(x => Math.hypot(x.x - p.x, x.y - p.y)));
+    if (dv < minD) continue;
+    const wd = nearWater(S.world, p.x, p.y, 150);
+    const sc = (wd < 150 ? 2 - wd / 150 : 0) + (S.world.typeAt(p.x, p.y) === 4 ? 0.5 : 0) - dv / 2000 + S.rnd() * 0.5;
+    if (sc > bs) { bs = sc; best = p; }
+  }
+  return best;
+}
+function villageName() {
+  let name = pick(VIL_A) + ' ' + pick(VIL_B);
+  for (let k = 0; k < 20 && S.villages.some(x => x.name === name); k++) name = pick(VIL_A) + ' ' + pick(VIL_B);
+  return name;
+}
 function migrate(v) {
   const hhs = [...S.households.values()].filter(hh => hh.vil === v.id && hh.members.length >= 2);
   let pioneer = null, bc = -1;
@@ -902,20 +931,9 @@ function migrate(v) {
     if (c > bc) { bc = c; pioneer = hh; }
   }
   if (!pioneer) return;
-  // cari lokasi
-  let best = null, bs = -1;
-  for (let k = 0; k < 60; k++) {
-    const p = randLand(S.world, S.rnd, t => t === 4 || t === 9 || t === 5 || t === 3, 50); if (!p) continue;
-    const dv = Math.min(...S.villages.filter(x => x.alive).map(x => Math.hypot(x.x - p.x, x.y - p.y)));
-    if (dv < 220) continue;
-    const wd = nearWater(S.world, p.x, p.y, 150);
-    const sc = (wd < 150 ? 2 - wd / 150 : 0) + (S.world.typeAt(p.x, p.y) === 4 ? 0.5 : 0) - dv / 2000 + S.rnd() * 0.5;
-    if (sc > bs) { bs = sc; best = p; }
-  }
+  const best = findSite();
   if (!best) return;
-  let name = pick(VIL_A) + ' ' + pick(VIL_B);
-  for (let k = 0; k < 20 && S.villages.some(x => x.name === name); k++) name = pick(VIL_A) + ' ' + pick(VIL_B);
-  const nv = makeVillage(name, best.x, best.y);
+  const name = villageName(), nv = makeVillage(name, best.x, best.y);
   const groups = [pioneer, ...hhs.filter(x => x !== pioneer && S.rnd() < 0.25).slice(0, 3)];
   let moved = 0;
   for (const hh of groups) {
@@ -931,7 +949,7 @@ function migrate(v) {
 function conflictDay() {
   if (popCount() < 12) return;
   if (S.rnd() > 0.02) return;
-  const a = pick(S.alive); if (ageY(a) < 16 || a.traits.agg < 0.45) return;
+  const a = pick(S.alive); if (ageY(a) < 16 || a.traits.agg < 0.45 || S.rnd() > vmod(S.villages[a.vil], 'ribut')) return;
   const pool = S.alive.filter(b => b !== a && b.vil === a.vil && ageY(b) >= 16 && b.sex === 'L');
   if (!pool.length) return;
   const b = pick(pool);

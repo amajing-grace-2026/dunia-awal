@@ -349,6 +349,11 @@ function burst(e, k) {
   else if (e.t === 'lahir') { em('👶', 24); for (let i = 0; i < 6; i++) part({ x: e.x, y: e.y, z: 10 * k, vx: (Math.random() - 0.5) * 40 * k, vz: Math.random() * 34 * k, s: 9 * k, life: 1.3, c: [255, 225, 140], add: 1 }); }
   else if (e.t === 'mati') { part({ x: e.x, y: e.y, z: 6 * k, vz: 34 * k, s: 26 * k, life: 2.6, c: [170, 205, 255], add: 1, a: 0.8 }); if (e.big) em('🕯️'); }
   else if (e.t === 'desa') { em('🏕️', 34); part({ x: e.x, y: e.y, s: 12 * k, s1: 110 * k, a: 0.45, life: 1.6, cell: id.cincin, c: [255, 220, 130], add: 1 }); }
+  else if (e.t === 'kuasa') {
+    if (e.icon in id) em(e.icon, 38); const col = { '🌧️': [120, 190, 255], '🌾': [190, 240, 110], '💚': [110, 255, 160], '❤️': [255, 140, 170], '⚡': [200, 200, 255] }[e.icon] || [255, 220, 130];
+    for (let q = 0; q < 3; q++) part({ x: e.x, y: e.y, s: 14 * k, s1: (90 + q * 45) * k, a: 0.45, life: 1.8, cell: id.cincin, c: col, add: 1, t: -q * 0.3 });
+    for (let i = 0; i < 44; i++) { const a = Math.random() * 6.283, d = Math.random() * 60 * k; part({ x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d, z: 2, vz: (18 + Math.random() * 40) * k, s: (5 + Math.random() * 6) * k, life: 1.6 + Math.random() * 1.2, c: col, add: 1, t: -Math.random() * 0.8 }); }
+  }
   else if (e.t === 'temu') {
     em(e.icon in id ? e.icon : '💡', 40); part({ x: e.x, y: e.y, s: 12 * k, s1: 120 * k, a: 0.4, life: 1.4, cell: id.cincin, c: [255, 214, 107], add: 1 });
     const cols = [[255, 200, 90], [120, 220, 255], [255, 130, 170], [160, 255, 150]];
@@ -463,7 +468,7 @@ function glRender(realDt, sp, sc, sy, ox, oy) {
   const tk = Math.floor(yr * 60); if ((S.floraDirty || G.treeSea !== tk) && G.tTree <= 0) { glTrees(G.year); glDecals(G.year); G.treeSea = tk; G.tTree = 0.35; S.floraDirty = false; G.techN = S.tech.size; }
   if (G.techN !== S.tech.size || G.vilN !== VIS.linkKey) { glDecals(G.year); G.techN = S.tech.size; G.vilN = VIS.linkKey; }
   const k = pxr() / sc, zf = clamp(Math.pow(cam.zoom, 0.62), 0.8, 4.6);
-  const fx = S.fx || []; if (fx.length) { const big = fx.filter(e => e.t === 'temu' || e.t === 'desa'); for (const e of big.slice(-1).concat(fx.filter(e => e.t !== 'temu' && e.t !== 'desa').slice(0, 5))) burst(e, k * zf); fx.length = 0; }
+  const fx = S.fx || []; if (fx.length) { const big = fx.filter(e => e.t === 'temu' || e.t === 'desa' || e.t === 'kuasa'); for (const e of big.slice(-1).concat(fx.filter(e => e.t !== 'temu' && e.t !== 'desa' && e.t !== 'kuasa').slice(0, 5))) burst(e, k * zf); fx.length = 0; }
   glEntities(k, zf, realDt, night, !S.paused && !S.over);
 
   // ---- gambar ----

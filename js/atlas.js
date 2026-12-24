@@ -160,7 +160,7 @@ function buildAtlas() {
   soft('cahaya', [[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(255,255,255,.45)'], [1, 'rgba(255,255,255,0)']]);
   soft('asap', [[0, 'rgba(255,255,255,.75)'], [0.6, 'rgba(255,255,255,.35)'], [1, 'rgba(255,255,255,0)']]);
   cell('cincin', () => { g.strokeStyle = '#fff'; g.lineWidth = 2.2; g.beginPath(); g.arc(50, 50, 44, 0, 6.3); g.stroke(); });
-  const EMO = new Set(['❤️', '👶', '🕯️', '💡', '🏕️', '⭐', '🏛️', ...Object.values(ACTS).map(a => a.icon), ...TECHS.map(t => t.icon)]);
+  const EMO = new Set(['❤️', '👶', '🕯️', '💡', '🏕️', '⭐', '🏛️', '🌧️', '🌾', '💚', '⚡', '⚖️', '⏳', ...Object.values(ACTS).map(a => a.icon), ...TECHS.map(t => t.icon)]);
   for (const e of EMO) if (A.n < per * per) cell(e, () => { g.font = '72px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, 50, 54); });
   return cv;
 }
