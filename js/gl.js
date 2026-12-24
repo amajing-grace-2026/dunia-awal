@@ -437,7 +437,7 @@ function glRender(realDt, sp, sc, sy, ox, oy) {
   const sunUp = Math.max(0, Math.sin(sa)), dusk = Math.max(0, 1 - Math.abs(day - 0.5) * 2) + Math.max(0, 0.45 - sunUp) * day * 0.6;
   let sun = [-Math.cos(sa) * 0.85, -0.42, 0.34 + sunUp * 0.75]; if (night > 0.6) sun = [0.4, -0.4, 0.8]; const sl = Math.hypot(...sun); sun = sun.map(v => v / sl);
   const w = VIS.weather, lp = (k, v, r) => { G[k] += (v - G[k]) * Math.min(1, realDt * r); };
-  lp('cloud', w.cloud, 1.2); lp('rain', w.type === 'badai' ? 1 : w.type === 'hujan' ? 0.55 : 0, 1.6); lp('snowF', w.type === 'badai salju' ? 1 : w.type === 'salju' ? 0.55 : 0, 1.6);
+  lp('cloud', w.cloud, 1.2); lp('rain', w.type === 'badai' ? 1 : w.type === 'hujan' ? 0.55 : 0, 4); lp('snowF', w.type === 'badai salju' ? 1 : w.type === 'salju' ? 0.55 : 0, 4);
   const win = clamp(Math.min((yr - 0.74) / 0.05, (1.0 - yr) / 0.045), 0, 1) || 0; lp('ground', win * (S.weather.temp < 2 || sp > DAY * 20 ? 1 : 0.75), 1.5);
   const ws = Math.min(60, 6 + w.windS * 2.6); G.wind[0] -= Math.cos(S.weather.windA) * ws * realDt; G.wind[1] -= Math.sin(S.weather.windA) * ws * realDt;
   const over = 1 - 0.42 * clamp((G.cloud - 0.55) / 0.45, 0, 1), mix3 = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);

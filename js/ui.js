@@ -114,17 +114,17 @@ function pickAt(e) {
   const tol = 14 * dpr * zl / v.sc, near = (o, lift) => (o.x - wx) ** 2 + (o.y * TILT - elevAt(o.x, o.y) - lift - wy) ** 2;
   let best = null, bd = tol * tol;
   for (const h of S.alive) { const d = near(h, up); if (d < bd) { bd = d; best = h; } }
-  if (best) { dirSet(false); UI.selected = best.id; UI.selAnimal = null; UI.selVillage = null; cam.follow = best.id; if (cam.zoom < 3) cam.zoom = 3; updateInspector(); return; }
+  if (best) { dirSet(false); UI.selected = best.id; UI.selAnimal = null; UI.selVillage = null; cam.follow = best.id; if (cam.zoom < 3) cam.zoom = 3; updateInspector(); showInsp(); return; }
   for (const a of S.animals) { if (!a.alive) continue; const d = near(a, GLR.ok && a.sp === 'burung' ? 55 + up : up); if (d < bd) { bd = d; best = a; } }
-  if (best) { UI.selAnimal = best; UI.selected = 0; UI.selVillage = null; updateInspector(); return; }
-  for (const vv of S.villages) { if (!vv.alive) continue; const d = near(vv, 0); if (d < (90 ** 2)) { UI.selVillage = vv; UI.selected = 0; UI.selAnimal = null; updateInspector(); return; } }
+  if (best) { UI.selAnimal = best; UI.selected = 0; UI.selVillage = null; updateInspector(); showInsp(); return; }
+  for (const vv of S.villages) { if (!vv.alive) continue; const d = near(vv, 0); if (d < (90 ** 2)) { UI.selVillage = vv; UI.selected = 0; UI.selAnimal = null; updateInspector(); showInsp(); return; } }
   UI.selected = 0; cam.follow = 0; updateInspector();
 }
 
 // ===== log kisah =====
 const FILT = {
   all: () => true, imp: e => e.imp >= 3, life: e => ['lahir', 'mati', 'nikah'].includes(e.type),
-  temu: e => ['temu', 'alat', 'era', 'bangun', 'riset', 'kerja'].includes(e.type), pikir: e => e.type === 'pikir', alam: e => ['alam', 'desa', 'statistik', 'era'].includes(e.type),
+  temu: e => ['temu', 'alat', 'era', 'bangun', 'riset'].includes(e.type), pikir: e => e.type === 'pikir', alam: e => ['alam', 'desa', 'statistik', 'era', 'jelajah', 'ternak'].includes(e.type),
 };
 function stampTxt(e) { return `Th ${e.y} · H${e.doy + 1}`; }
 function flushLog() {
@@ -139,13 +139,18 @@ function flushLog() {
     if (!FILT[UI.filter](e)) d.hidden = true;
     frag.appendChild(d);
   }
+  const types = new Set(S.logQueue.map(e => e.type));
   S.logQueue.length = 0;
   box.appendChild(frag);
-  while (box.childElementCount > 450) box.firstElementChild.remove();
+  // batas per jenis, supaya kelahiran & penemuan tidak tergusur oleh berita sehari-hari
+  for (const t of types) { const rows = box.querySelectorAll('.t-' + t); for (let i = 0; i < rows.length - 120; i++) rows[i].remove(); }
+  logEmpty();
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
+function logEmpty() { $('log').classList.toggle('kosong', !$('log').querySelector('.le:not([hidden])')); }
 function applyFilter() {
   for (const d of $('log').children) d.hidden = !FILT[UI.filter]({ type: d.dataset.type, imp: +d.dataset.imp });
+  logEmpty();
   $('log').scrollTop = $('log').scrollHeight;
 }
 
@@ -191,6 +196,8 @@ function bar(v, col) { return `<div class="bar"><i style="width:${Math.round(cla
 function nameLink(id) { const h = S.byId.get(id); return h ? `<span class="lnk" data-id="${h.id}">${h.name}</span>${h.alive ? '' : ' †'}` : '—'; }
 $('insp').addEventListener('click', e => { const l = e.target.closest('.lnk'); if (!l) return; const h = S.byId.get(+l.dataset.id); if (h) { UI.selected = h.id; if (h.alive) cam.follow = h.id; updateInspector(); } });
 
+// gulir panel (bukan halaman) ke kartu detail
+function showInsp() { const a = document.querySelector("aside"), i = $("insp"); a.scrollTop += i.getBoundingClientRect().top - a.getBoundingClientRect().top - 34; }
 function updateInspector() {
   const el = $('insp');
   if (UI.selAnimal) {
