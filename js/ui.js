@@ -7,13 +7,17 @@ const cv = $('cv'), g = cv.getContext('2d');
 let seed = (Math.random() * 1e9) | 0;
 
 function boot(newSeed) {
+  const unlimited = !!(S && S.unlimited), speedIdx = S ? S.speedIdx : 0;
   seed = newSeed;
   initSim(seed);
+  S.unlimited = unlimited; S.speedIdx = speedIdx; // pilihan pemain tetap berlaku di dunia baru
+  $('btnInf').classList.toggle('on', unlimited);
+  $('btnPause').textContent = '▶ Jalankan';
   buildTerrain();
   cam.x = 0; cam.y = 0; cam.zoom = 1; cam.follow = 0;
   UI.selected = 0; UI.selAnimal = null; UI.selVillage = null;
   $('log').innerHTML = '';
-  $('seedTxt').textContent = seed;
+  $('seedIn').value = seed;
   $('techT').textContent = TECHS.length;
   renderSpeeds(); updateSide(true); flushLog();
 }
@@ -34,11 +38,24 @@ $('btnPause').onclick = () => {
 $('btnEnd').onclick = () => { if (!S.over && confirm('Akhiri simulasi sekarang dan lihat ringkasan?')) endSim('manual'); };
 $('btnStart').onclick = () => { $('startModal').hidden = true; S.paused = false; $('btnPause').textContent = '⏸ Jeda'; };
 $('btnInf').onclick = () => {
+  if (S.over) { resumeWorld(); return; }
   S.unlimited = !S.unlimited; $('btnInf').classList.toggle('on', S.unlimited);
   log('statistik', S.unlimited ? '♾️ Mode tanpa batas aktif — simulasi akan terus berjalan.' : '⏱️ Batas 15 menit diaktifkan kembali.', 3);
   if (!S.unlimited && S.real >= MAX_REAL_SECONDS) endSim('waktu');
 };
 $('btnReseed').onclick = () => boot((Math.random() * 1e9) | 0);
+$('seedIn').onchange = () => {
+  const n = parseInt($('seedIn').value, 10);
+  if (Number.isFinite(n) && n >= 0 && n <= 2147483647) { if (n !== seed) boot(n); } else $('seedIn').value = seed;
+};
+// Lanjutkan dunia yang sudah mencapai batas waktu atau dihentikan manual (bukan yang punah)
+function resumeWorld() {
+  if (!S.over || S.endReason === 'punah') return;
+  S.over = false; S.endReason = ''; S.unlimited = true; S.paused = false;
+  S.stats.popHist.pop(); // titik grafik penutup; tahun ini belum selesai
+  $('btnInf').classList.add('on'); $('btnPause').textContent = '⏸ Jeda'; $('endModal').hidden = true;
+  log('statistik', '♾️ Kisah dunia dilanjutkan tanpa batas waktu.', 3);
+}
 $('zin').onclick = () => zoomAt(1.5);
 $('zout').onclick = () => zoomAt(1 / 1.5);
 $('zreset').onclick = () => { cam.x = cam.y = 0; cam.zoom = 1; cam.follow = 0; };
@@ -48,7 +65,9 @@ document.querySelectorAll('.filt').forEach(b => b.onclick = () => {
   UI.filter = b.dataset.f; applyFilter();
 });
 document.addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return;
+  if (e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!$('startModal').hidden) { if (e.code === 'Space') { e.preventDefault(); $('btnStart').click(); } return; }
+  if (!$('endModal').hidden) { if (e.code === 'Escape') $('endModal').hidden = true; return; }
   if (e.code === 'Space') { e.preventDefault(); $('btnPause').click(); }
   if (/^Digit[1-6]$/.test(e.code)) { S.speedIdx = +e.code.slice(5) - 1; renderSpeeds(); }
 });
@@ -86,6 +105,7 @@ cv.addEventListener('pointerup', e => {
   if (drag && drag.moved <= 4) pickAt(e);
   if (!ptrs.size) drag = null;
 });
+cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); pinch0 = 0; drag = null; });
 function pickAt(e) {
   const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect(), v = VIS.view;
   const wx = ((e.clientX - r.left) * dpr - v.ox) / v.sc, wy = ((e.clientY - r.top) * dpr - v.oy) / v.sc;
@@ -208,7 +228,7 @@ function updateInspector() {
     Kesehatan${bar(h.health, '#7fd18b')}Kenyang${bar(1 - h.hunger, '#e0b85a')}Kebahagiaan${bar(h.happy, '#ffd36b')}${h.grief > 0.05 ? 'Duka' + bar(h.grief, '#8a9fc0') : ''}${!h.partner && age > 15 ? 'Kesepian' + bar(h.lonely, '#b08ad0') : ''}
     ${h.preg ? `<div class="row">🤰 Mengandung <b>${Math.max(0, h.preg.due - S.day)} hari lagi</b></div>` : ''}
     ${h.sick ? `<div class="row" style="color:var(--warn)">🤒 Sakit ${h.sick.name}</div>` : ''}
-    <div class="row">Rumah <b>${['tanpa atap (di bawah pohon)', 'gubuk daun', 'rumah kayu', 'rumah batu'][hh ? hh.shelter : 0]}</b></div>
+    <div class="row">Rumah <b>${['tanpa atap (di bawah pohon)', 'gubuk daun', 'rumah kayu', 'rumah batu', 'rumah modern'][hh ? hh.shelter : 0]}</b></div>
     <div class="row">Makanan keluarga <b>${hh ? Math.round(hh.food) : 0} porsi</b></div>` : ''}
     <div class="row">Alat <b>${tools}</b></div>
     ${h.inventions.length ? `<div class="row">Penemuan <b>${h.inventions.map(id => TECH[id].icon + ' ' + TECH[id].name).join(', ')}</b></div>` : ''}
@@ -239,7 +259,7 @@ function frame(t) {
 // ===== ringkasan akhir =====
 function onSimEnd(reason) {
   $('btnPause').textContent = '⏹ Selesai';
-  setTimeout(() => { flushLog(); showSummary(reason); }, 300);
+  setTimeout(() => { if (!S.over) return; flushLog(); showSummary(reason); }, 300);
 }
 function descendantsOf(id) {
   let n = 0; const seen = new Set(), st = [...(S.byId.get(id)?.kids || [])];
@@ -310,12 +330,14 @@ function showSummary(reason) {
     <h2>Garis waktu peristiwa penting</h2>
     <ul class="tl">${st.milestones.filter(m => !m.text.includes('ditemukan oleh')).map(m => `<li><time>Th ${yearOf(m.day)}</time>${m.text}</li>`).join('')}</ul>
     <div class="actions">
-      <button class="btn primary" id="sNew">🌍 Mulai dunia baru</button>
+      ${reason !== 'punah' ? '<button class="btn primary" id="sGo">♾️ Lanjutkan dunia ini</button>' : ''}
+      <button class="btn${reason === 'punah' ? ' primary' : ''}" id="sNew">🌍 Mulai dunia baru</button>
       <button class="btn" id="sLook">👀 Lihat dunia terakhir</button>
       <button class="btn" id="sDl">⬇️ Unduh ringkasan (.txt)</button>
     </div>`;
   $('endModal').hidden = false;
   drawSumChart();
+  if ($('sGo')) $('sGo').onclick = resumeWorld;
   $('sNew').onclick = () => { $('endModal').hidden = true; boot((Math.random() * 1e9) | 0); $('startModal').hidden = false; $('btnPause').textContent = '▶ Jalankan'; };
   $('sLook').onclick = () => { $('endModal').hidden = true; };
   $('sDl').onclick = () => {

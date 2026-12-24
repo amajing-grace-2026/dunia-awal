@@ -176,18 +176,18 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
     <h1>🌍 Dunia Awal</h1>
     <p>Sebuah dunia kecil berbentuk lingkaran baru saja tercipta — gunung, lembah, bukit, sungai, danau, hutan, padang rumput, hewan, angin, awan, dan musim. Di tepi danau, <b>Adam</b> dan <b>Hawa</b> membuka mata untuk pertama kalinya.</p>
     <p>Mereka punya perasaan, pikiran, kebutuhan, keinginan, dan kreativitas. Mereka akan mencari makan, membuat & memperbaiki alat, menemukan hal baru, jatuh cinta, punya anak — dan keturunannya akan melanjutkan kisah itu. Mereka juga bisa sakit, celaka, menua, dan wafat.</p>
-    <p>⏱️ Simulasi berjalan maksimal <b>15 menit waktu nyata</b>, lalu ringkasan otomatis muncul — atau tekan <b>♾️ Tanpa batas</b> agar terus berjalan. Penemuan butuh percobaan bertahun-tahun: dari batu ke logam butuh ratusan tahun, listrik lebih dari 1.500 tahun, komputer dan satelit lebih lama lagi. Pilih <b>1 dtk = 1 tahun</b> untuk melihat peradaban tumbuh.</p>
-    <p style="color:var(--mute);font-size:12.5px">Tips: gulir/pinch untuk zoom, seret untuk geser, klik seseorang untuk membaca isi hatinya. Setiap dunia unik (seed <span id="seedTxt"></span>).</p>
+    <p>⏱️ Simulasi berjalan maksimal <b>15 menit waktu nyata</b>, lalu ringkasan otomatis muncul — atau tekan <b>♾️ Tanpa batas</b> agar terus berjalan. Penemuan butuh percobaan bertahun-tahun: dari batu ke logam butuh ratusan tahun, listrik lebih dari 1.000 tahun, komputer dan satelit lebih lama lagi. Pilih <b>1 dtk = 1 tahun</b> untuk melihat peradaban tumbuh; dalam 15 menit itu paling jauh sekitar 900 tahun, jadi zaman modern butuh mode tanpa batas.</p>
+    <p style="color:var(--mute);font-size:12.5px">Tips: gulir/pinch untuk zoom, seret untuk geser, klik seseorang untuk membaca isi hatinya. Setiap dunia unik; nomor yang sama memberi peta yang sama, tetapi kisahnya bisa berbeda: <label>seed <input id="seedIn" type="number" min="0" max="2147483647" inputmode="numeric" style="width:130px;font:inherit;color:inherit;background:#0c120f;border:1px solid var(--line);border-radius:6px;padding:3px 7px"></label>.</p>
     <div class="actions"><button class="btn primary" id="btnStart">▶ Mulai Simulasi</button><button class="btn" id="btnReseed">🎲 Dunia lain</button></div>
   </div>
 </div>
 <div class="modal" id="endModal" hidden><div class="card" id="endCard"></div></div>
 
-<script src="js/data.js"></script>
-<script src="js/world.js"></script>
-<script src="js/sim.js"></script>
-<script src="js/render.js"></script>
-<script src="js/ui.js"></script>
+<script src="js/data.js?v=3"></script>
+<script src="js/world.js?v=3"></script>
+<script src="js/sim.js?v=3"></script>
+<script src="js/render.js?v=3"></script>
+<script src="js/ui.js?v=3"></script>
 <!-- Amajing Portal: catat waktu main, rekor, koin. Hanya aktif di situs yang punya folder portal. -->
 <script>window.AMJ_GAME='dunia';if(location.protocol.indexOf('http')===0&&location.pathname.split('/').length>2)(function(d){var s=d.createElement('script');s.async=true;s.src='../5bip-xdq3-ghj1/sdk.js?h='+Math.floor(Date.now()/864e5);d.head.appendChild(s)})(document)</script>
 </body>

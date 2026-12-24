@@ -252,7 +252,7 @@ function renderFrame(cv, g, realDt) {
     if (VIS.flash > 0.7) {
       g.strokeStyle = `rgba(255,255,230,${VIS.flash})`; g.lineWidth = 2.5 * dpr; g.beginPath();
       let x = ox + (Math.random() - 0.5) * R * sc, y = oy - R * sc * 0.9; g.moveTo(x, y);
-      for (let i = 0; i < 9; i++) { x += (Math.random() - 0.5) * 50 * dpr; y += 45 * dpr; g.lineTo(x, y); }
+      for (let i = 0; i < 9; i++) { x += (Math.random() - 0.5) * 50 * dpr; y += R * sc * 0.15; g.lineTo(x, y); }
       g.stroke();
     }
   }

@@ -25,7 +25,7 @@ function initSim(seed) {
       toolsMade: 0, toolsFixed: 0, maxGen: 1, marriages: 0, disasters: [], yearAgg: { born: 0, died: 0, causes: {} },
       firstOf: {}, oldest: null,
     },
-    logQueue: [], keyLogs: [], budget: 4, impBudget: 8, thoughtBudget: 1,
+    logQueue: [], budget: 4, impBudget: 8, thoughtBudget: 1,
   };
   S.floraCount0 = S.flora.length;
 
@@ -102,7 +102,7 @@ function makeHuman(o) {
   };
   S.humans.push(h); S.alive.push(h); S.byId.set(h.id, h);
   const hh = S.households.get(h.hh); if (hh) hh.members.push(h.id);
-  if (h.gen > S.stats.maxGen) { S.stats.maxGen = h.gen; if (h.gen > 2) milestone(`Generasi ke-${h.gen} lahir`); }
+  if (h.gen > S.stats.maxGen) { S.stats.maxGen = h.gen; if (h.gen === 3 || h.gen === 5 || h.gen % 10 === 0) milestone(`Generasi ke-${h.gen} lahir`); }
   return h;
 }
 
@@ -118,7 +118,6 @@ function log(type, text, imp = 1) {
   else if (imp === 0) { if (S.thoughtBudget < 1) return false; S.thoughtBudget--; }
   const e = { ...stamp(), type, text, imp };
   S.logQueue.push(e);
-  if (imp >= 3) S.keyLogs.push(e);
   return true;
 }
 function milestone(text) { S.stats.milestones.push({ day: S.day, text }); }
@@ -292,7 +291,7 @@ function ecologyDay(se) {
     if (S.rnd() < preds * 0.02) { const prey = S.animals.find(a => a.alive && ['rusa', 'kelinci', 'kambing', 'ayam', 'babi'].includes(a.sp) && S.rnd() < 0.05); if (prey) prey.alive = false; }
     if (S.day % 30 === 0) S.animals = S.animals.filter(a => a.alive);
     // pohon tumbuh kembali
-    const alive = S.flora.filter(f => f.alive).length;
+    let alive = 0; for (const f of S.flora) if (f.alive) alive++;
     if (alive < S.floraCount0 && !winter) {
       for (let k = 0; k < 2; k++) {
         const src = pick(S.flora); if (!src.alive) { if (S.rnd() < 0.15) { src.alive = true; src.size *= 0.6; S.floraDirtySoft = true; } continue; }
@@ -760,7 +759,7 @@ function marriageDay() {
   const women = singles.filter(h => h.sex === 'P'), men = singles.filter(h => h.sex === 'L');
   if (!women.length || !men.length) return;
   for (const w of women) {
-    if (S.rnd() > 0.02 * (0.5 + w.traits.soc)) continue;
+    if (S.rnd() > (popCount() < 16 ? 0.06 : 0.02) * (0.5 + w.traits.soc)) continue;
     let cands = men.filter(m => !m.partner && related(w, m) < 2 && Math.abs(ageY(m) - ageY(w)) < 20);
     const nonSib = cands.filter(m => related(w, m) === 0);
     if (nonSib.length) cands = nonSib;
@@ -818,8 +817,8 @@ function giveBirth(mo) {
 
 function die(h, cause, detail) {
   if (!h.alive) return;
-  // Masa perintisan: saat manusia masih sangat sedikit, celaka fatal pada orang dewasa jadi "nyaris tewas"
-  if (popCount() < 12 && ageY(h) >= 14 && ['lapar', 'dingin', 'buas', 'celaka', 'tenggelam', 'bencana', 'tikai', 'penyakit', 'melahirkan'].includes(cause) && S.rnd() < 0.85) {
+  // Masa perintisan: saat manusia masih sangat sedikit, celaka fatal (kecuali pada bayi) jadi "nyaris tewas"
+  if (popCount() < 16 && ageY(h) >= 1 && ['lapar', 'dingin', 'buas', 'celaka', 'tenggelam', 'bencana', 'tikai', 'penyakit', 'melahirkan', 'bayi'].includes(cause) && S.rnd() < 0.98) {
     h.injured = 20; h.fear = 0.8; h.fearFor = 'nyaris tewas karena ' + detail; h.health = Math.max(0.3, h.health - 0.3);
     if (h.sick) h.sick.days = 1;
     log('celaka', `😰 ${h.name} nyaris tewas — ${detail} — namun berhasil selamat dan perlahan pulih.`, 3);
@@ -839,7 +838,7 @@ function die(h, cause, detail) {
   const fam = [h.partner, h.father, h.mother, ...h.kids].map(id => S.byId.get(id)).filter(x => x && x.alive);
   for (const f of fam) { f.grief = Math.min(1, f.grief + (f.id === h.partner ? 0.9 : 0.6)); f.griefFor = h.name; }
   const pa = S.byId.get(h.partner); if (pa && pa.alive) { pa.partner = 0; pa.widowed = true; }
-  if (h.leader) { const v = S.villages[h.vil]; v.leader = 0; }
+  if (h.leader) for (const v of S.villages) if (v.leader === h.id) v.leader = 0;
   // rumah tangga
   const hh = S.households.get(h.hh);
   if (hh) {
@@ -1035,7 +1034,7 @@ function endSim(reason) {
   if (S.over) return;
   S.over = true; S.endReason = reason;
   if (reason === 'punah') log('mati', '⚫ Manusia terakhir telah tiada. Dunia kembali sunyi, hanya angin dan hewan yang tersisa.', 3);
-  else log('era', `⏹️ Waktu simulasi habis setelah ${yearOf(S.day)} tahun dunia berjalan.`, 3);
+  else log('era', `⏹️ ${reason === 'manual' ? 'Simulasi dihentikan' : 'Waktu simulasi habis'} setelah ${yearOf(S.day)} tahun dunia berjalan.`, 3);
   S.stats.popHist.push({ y: yearOf(S.day), pop: popCount(), tech: S.tech.size, vil: S.villages.filter(v => v.alive).length });
   if (typeof onSimEnd === 'function') onSimEnd(reason);
 }
