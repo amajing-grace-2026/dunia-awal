@@ -3,7 +3,9 @@
 
 const TS = 1200; // resolusi gambar medan
 const VIS = { clouds: [], drops: [], weather: null, wTimer: 0, flash: 0, t: 0, sprites: {}, terrain: null, floraCv: null, floraSeason: -1, floraTimer: 0 };
-const cam = { x: 0, y: 0, zoom: 1, follow: 0 };
+const HOME_Y = 110;
+const cam = { x: 0, y: HOME_Y, zoom: 1, follow: 0 };
+const viewBase = () => { const c = document.getElementById('cv'); return Math.min(c.width * 0.46, c.height * 0.5) / W.R; };
 
 const TCOL = [null, [40, 96, 146], [62, 132, 178], [212, 196, 142], [112, 160, 72], [72, 122, 56], [128, 138, 86], [124, 114, 102], [236, 240, 246], [150, 174, 82]];
 
@@ -15,7 +17,8 @@ function sprite(emoji, px = 40) {
   VIS.sprites[key] = c; return c;
 }
 
-function buildTerrain() {
+function buildTerrain() { if (GLR.ok) glWorld(); else buildTerrain2D(); }
+function buildTerrain2D() {
   const w = S.world, R = W.R, G = W.G;
   const c = document.createElement('canvas'); c.width = c.height = TS;
   const g = c.getContext('2d'); const img = g.createImageData(TS, TS); const d = img.data;
@@ -114,9 +117,9 @@ const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
 
 function renderFrame(cv, g, realDt) {
   VIS.t += realDt;
-  const cw = cv.width, ch = cv.height, dpr = window.devicePixelRatio || 1;
+  const cw = cv.width, ch = cv.height, dpr = pxr();
   const sp = SPEEDS[S.speedIdx].f;
-  const cycle = sp <= DAY;
+  const cycle = false; // satu hari = 1 detik: siang-malam nyata hanya akan berkedip
   const hr = (S.simTime / 3600) % 24;
   const light = cycle ? daylight(hr) : 1;
   // cuaca visual (diperhalus saat cepat)
@@ -125,6 +128,15 @@ function renderFrame(cv, g, realDt) {
   const wv = VIS.weather;
   if (S.flash) { VIS.flash = 1; S.flash = 0; }
   VIS.flash = Math.max(0, VIS.flash - realDt * 3);
+
+  if (GLR.ok) {
+    moveCam(realDt); const v = setView(cw, ch);
+    const vh = glClock(realDt); stepAnimals(realDt, sp); stepHumans(realDt, sp, true, vh);
+    glRender(realDt, sp, v.sc, v.sy, v.ox, v.oy);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch);
+    drawLabels(g, v.sc, v.sy, v.ox, v.oy, dpr);
+    return;
+  }
 
   // langit
   const si = seasonIdx();
@@ -146,13 +158,13 @@ function renderFrame(cv, g, realDt) {
 
   // kamera
   if (cam.follow) { const h = S.byId.get(cam.follow); if (h && h.alive) { cam.x += (h.x - cam.x) * Math.min(1, realDt * 4); cam.y += (h.y - cam.y) * Math.min(1, realDt * 4); } }
-  const base = Math.min(cw, ch) * 0.44 / W.R, sc = base * cam.zoom;
-  const ox = cw / 2 - cam.x * sc, oy = ch / 2 - cam.y * sc;
-  VIS.view = { sc, ox, oy };
+  const sc = viewBase() * cam.zoom, sy = sc * TILT;
+  const ox = cw / 2 - cam.x * sc, oy = ch / 2 - cam.y * sy;
+  VIS.view = { sc, sy, ox, oy };
   const R = W.R;
 
   // matahari / bulan mengorbit dunia
-  g.setTransform(sc, 0, 0, sc, ox, oy);
+  g.setTransform(sc, 0, 0, sy, ox, oy);
   if (cycle) {
     const a = (hr / 24) * Math.PI * 2 + Math.PI / 2;
     const sx = Math.cos(a) * R * 1.22, sy = Math.sin(a) * R * 1.22;
@@ -184,14 +196,15 @@ function renderFrame(cv, g, realDt) {
   if ((S.floraDirty && VIS.floraTimer <= 0) || VIS.floraSeason !== si) { drawFlora(); VIS.floraTimer = 0.8; }
   g.drawImage(VIS.floraCv, -R, -R, 2 * R, 2 * R);
 
-  const k = 1 / sc, zf = clamp(Math.sqrt(cam.zoom), 1, 2.6);
+  const k = dpr / sc, zf = clamp(Math.sqrt(cam.zoom), 1, 2.6);
+  stepAnimals(realDt, sp); stepHumans(realDt, sp, cycle, hr); if (S.fx) S.fx.length = 0;
   // desa & bangunan
   drawInfra(g, k, zf);
   drawVillages(g, k, zf, light);
   // hewan
-  drawAnimals(g, k, zf, realDt, sp);
+  drawAnimals(g, k, zf);
   // manusia
-  drawHumans(g, k, zf, realDt, sp, cycle, hr);
+  drawHumans(g, k, zf, cycle, hr);
 
   // awan + bayangan
   const ws = wv.windS, wa = S.weather.windA;
@@ -213,18 +226,18 @@ function renderFrame(cv, g, realDt) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   if (light < 1) {
     g.fillStyle = `rgba(8,12,40,${(1 - light) * 0.62})`;
-    g.beginPath(); g.arc(ox, oy, R * sc, 0, 6.283); g.fill();
+    g.beginPath(); g.ellipse(ox, oy, R * sc, R * sy, 0, 0, 6.283); g.fill();
     // cahaya api
     g.globalCompositeOperation = 'lighter';
     for (const v of S.villages) {
       if (!v.alive || !has('api')) continue;
-      const x = ox + v.x * sc, y = oy + v.y * sc, rr = (40 + Math.sqrt(v.pop) * 8) * sc * (0.9 + Math.sin(VIS.t * 9 + v.id) * 0.06);
+      const x = ox + v.x * sc, y = oy + v.y * sy, rr = (40 + Math.sqrt(v.pop) * 8) * sc * (0.9 + Math.sin(VIS.t * 9 + v.id) * 0.06);
       const fg = g.createRadialGradient(x, y, 1, x, y, rr); fg.addColorStop(0, `rgba(255,170,60,${0.5 * (1 - light)})`); fg.addColorStop(1, 'rgba(255,120,30,0)');
       g.fillStyle = fg; g.beginPath(); g.arc(x, y, rr, 0, 6.283); g.fill();
     }
     if (has('lampu')) {
       g.fillStyle = `rgba(255,215,120,${0.55 * (1 - light)})`;
-      for (const hh of S.households.values()) { if (hh.shelter < 2) continue; g.beginPath(); g.arc(ox + hh.x * sc, oy + hh.y * sc, Math.max(2, 9 * sc), 0, 6.283); g.fill(); }
+      for (const hh of S.households.values()) { if (hh.shelter < 2) continue; g.beginPath(); g.arc(ox + hh.x * sc, oy + hh.y * sy, Math.max(2, 9 * sc), 0, 6.283); g.fill(); }
     }
     g.globalCompositeOperation = 'source-over';
   }
@@ -235,7 +248,7 @@ function renderFrame(cv, g, realDt) {
     const n = wv.type.startsWith('badai') ? 420 : 200;
     while (VIS.drops.length < n) VIS.drops.push({ x: Math.random() * cw, y: Math.random() * ch, v: 0.7 + Math.random() * 0.6 });
     VIS.drops.length = n;
-    g.save(); g.beginPath(); g.arc(ox, oy, R * sc, 0, 6.283); g.clip();
+    g.save(); g.beginPath(); g.ellipse(ox, oy, R * sc, R * sy, 0, 0, 6.283); g.clip();
     const wx = Math.cos(wa) * ws * 0.8;
     g.strokeStyle = 'rgba(200,215,240,0.55)'; g.fillStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = dpr;
     g.beginPath();
@@ -257,7 +270,7 @@ function renderFrame(cv, g, realDt) {
     }
   }
   // label
-  drawLabels(g, sc, ox, oy, dpr);
+  drawLabels(g, sc, sy, ox, oy, dpr);
 }
 
 function villageLinks() {
@@ -355,22 +368,26 @@ function moveTo(o, tx, ty, spd, dt) {
   return st >= d - 0.01;
 }
 
-function drawAnimals(g, k, zf, dt, sp) {
+function stepAnimals(dt, sp) {
   const tm = Math.min(1, sp * 0.03);
   for (const a of S.animals) {
     if (!a.alive) continue;
+    a.wait -= dt; if (a.wait > 0) continue;
     const s = SPEC[a.sp];
-    a.wait -= dt;
-    if (a.wait <= 0) {
-      if (moveTo(a, a.tx, a.ty, s.speed * Math.max(0.05, tm), dt)) {
-        a.wait = s.fly ? 0 : 0.5 + Math.random() * 3 / Math.max(0.3, tm * 3);
-        for (let tries = 0; tries < 6; tries++) {
-          const r = s.fly ? 300 : 90, nx = a.x + (Math.random() - 0.5) * r * 2, ny = a.y + (Math.random() - 0.5) * r * 2;
-          const t = S.world.typeAt(nx, ny);
-          if (s.fly ? nx * nx + ny * ny < W.R * W.R * 0.95 : s.biomes.includes(t) || (!s.water && (t === 4 || t === 9 || t === 5) && Math.random() < 0.3)) { a.tx = nx; a.ty = ny; break; }
-        }
+    if (moveTo(a, a.tx, a.ty, s.speed * Math.max(0.05, tm), dt)) {
+      a.wait = s.fly ? 0 : 0.5 + Math.random() * 3 / Math.max(0.3, tm * 3);
+      for (let tries = 0; tries < 6; tries++) {
+        const r = s.fly ? 300 : 90, nx = a.x + (Math.random() - 0.5) * r * 2, ny = a.y + (Math.random() - 0.5) * r * 2;
+        const t = S.world.typeAt(nx, ny);
+        if (s.fly ? nx * nx + ny * ny < W.R * W.R * 0.95 : s.biomes.includes(t) || (!s.water && (t === 4 || t === 9 || t === 5) && Math.random() < 0.3)) { a.tx = nx; a.ty = ny; break; }
       }
     }
+  }
+}
+function drawAnimals(g, k, zf) {
+  for (const a of S.animals) {
+    if (!a.alive) continue;
+    const s = SPEC[a.sp];
     const size = (s.id === 'gajah' ? 15 : s.id === 'kelinci' || s.id === 'ayam' || s.id === 'burung' || s.id === 'ikan' ? 8 : 11) * k * zf;
     if (s.water) g.globalAlpha = 0.55;
     if (a.flip) { g.save(); g.translate(a.x, a.y); g.scale(-1, 1); g.drawImage(sprite(s.emoji), -size / 2, -size / 2, size, size); g.restore(); }
@@ -383,14 +400,14 @@ const SKINS = ['#8d5a3b', '#a8714a', '#c68b5e', '#6e4529', '#b97c50', '#d3a173']
 const CLOTH = ['#2f6db5', '#b5372f', '#7a3fa0', '#2f9a7a', '#c58a1c', '#3c4f9a'];
 
 function taskTarget(h, v, hh, night) {
-  if (night || h.task === 'istirahat' || h.task === 'tidur') return { x: hh.x, y: hh.y, r: 6 };
+  if (night || h.task === 'istirahat' || h.task === 'tidur') return { x: hh.x, y: hh.y + 7, r: 4 };
   switch (h.task) {
     case 'kumpul': return { x: v.x + Math.cos(h.id * 2.1) * 110, y: v.y + Math.sin(h.id * 2.1) * 110, r: 50 };
     case 'buru': { const a = huntSight(v, h); return a ? { x: a.x, y: a.y, r: 15 } : { x: v.x + Math.cos(h.id) * 230, y: v.y + Math.sin(h.id) * 230, r: 70 }; }
     case 'ikan': return v.waterSpot ? { x: v.waterSpot.x, y: v.waterSpot.y, r: 12 } : { x: v.x, y: v.y, r: 30 };
     case 'tani': { const f = v.fieldSpots[h.id % Math.max(1, v.fieldSpots.length)]; return f ? { x: f.x, y: f.y, r: 10 } : { x: v.x, y: v.y, r: 40 }; }
     case 'ternak': return { x: v.x, y: v.y + 30, r: 40 };
-    case 'bangun': case 'kriya': case 'asuh': return { x: hh.x, y: hh.y, r: 12 };
+    case 'bangun': case 'kriya': case 'asuh': return { x: hh.x, y: hh.y + 9, r: 6 };
     case 'jelajah': return { x: v.x + Math.cos(h.id * 3.7 + S.day * 0.1) * 380, y: v.y + Math.sin(h.id * 3.7 + S.day * 0.1) * 380, r: 60 };
     default: return { x: v.x, y: v.y, r: 25 + Math.sqrt(v.pop) * 3 };
   }
@@ -402,10 +419,18 @@ function huntSight(v, h) {
   h._prey = best; h._preyDay = S.day; return best;
 }
 
-function drawHumans(g, k, zf, dt, sp, cycle, hr) {
+function moveCam(dt) {
+  if (!cam.follow) return;
+  const h = S.byId.get(cam.follow); if (!h || !h.alive) return;
+  const r = Math.min(1, dt * 4); cam.x += (h.x - cam.x) * r; cam.y += (h.y - elevAt(h.x, h.y) / TILT - cam.y) * r;
+}
+function setView(cw, ch) {
+  const sc = viewBase() * cam.zoom, sy = sc * TILT;
+  return (VIS.view = { sc, sy, ox: cw / 2 - cam.x * sc, oy: ch / 2 - cam.y * sy });
+}
+function stepHumans(dt, sp, cycle, hr) {
   const night = cycle && (hr < 5.5 || hr > 20.5);
-  const spd = Math.min(28, 0.28 * sp);
-  const sel = UI.selected;
+  const spd = Math.min(28, 0.28 * sp), wander = dt * 0.5 * Math.min(1, sp / 60);
   for (const h of S.alive) {
     const v = S.villages[h.vil], hh = S.households.get(h.hh);
     if (!v || !hh) continue;
@@ -414,9 +439,13 @@ function drawHumans(g, k, zf, dt, sp, cycle, hr) {
       h._tt = t; h._tday = h.taskDay; h._night = night;
       h.tx = t.x + (Math.random() - 0.5) * t.r * 2; h.ty = t.y + (Math.random() - 0.5) * t.r * 2;
     }
-    if (moveTo(h, h.tx, h.ty, spd * (ageY(h) < 4 ? 0.6 : 1), dt) && Math.random() < dt * 0.5 * Math.min(1, sp / 60)) {
-      const t = h._tt; h.tx = t.x + (Math.random() - 0.5) * t.r * 2; h.ty = t.y + (Math.random() - 0.5) * t.r * 2;
-    }
+    const done = moveTo(h, h.tx, h.ty, spd * (ageY(h) < 4 ? 0.6 : 1), dt); h._mv = !done;
+    if (done && Math.random() < wander) { const t = h._tt; h.tx = t.x + (Math.random() - 0.5) * t.r * 2; h.ty = t.y + (Math.random() - 0.5) * t.r * 2; }
+  }
+}
+function drawHumans(g, k, zf, cycle, hr) {
+  const night = cycle && (hr < 5.5 || hr > 20.5);
+  for (const h of S.alive) {
     const age = ageY(h), s = (age < 3 ? 0.5 : age < 12 ? 0.72 : 1) * 5 * k * zf;
     if (!h.skin) h.skin = SKINS[h.gen === 1 ? (h.sex === 'L' ? 1 : 2) : (h.id * 7) % SKINS.length];
     const cloth = has('tenun') ? CLOTH[h.id % CLOTH.length] : has('pakaian') ? '#7a5636' : null;
@@ -431,25 +460,29 @@ function drawHumans(g, k, zf, dt, sp, cycle, hr) {
     g.strokeStyle = h.sex === 'L' ? 'rgba(120,190,255,0.95)' : 'rgba(255,140,190,0.95)'; g.lineWidth = s * 0.25;
     g.beginPath(); g.arc(x, y + s * 0.4, s * 1.15, 0, 6.283); g.stroke();
     if (h.sick) { g.fillStyle = 'rgba(140,220,90,0.9)'; g.beginPath(); g.arc(x + s, y - s * 1.4, s * 0.35, 0, 6.283); g.fill(); }
-    if (sel === h.id) { g.strokeStyle = '#ffe066'; g.lineWidth = s * 0.35; g.beginPath(); g.arc(x, y, s * 2.4 + Math.sin(VIS.t * 5) * s * 0.3, 0, 6.283); g.stroke(); }
     if (cam.zoom > 2.2 && ACTS[h.task] && !night) g.drawImage(sprite(ACTS[h.task].icon, 32), x + s * 0.8, y - s * 2.6, s * 1.6, s * 1.6);
   }
 }
 
-function drawLabels(g, sc, ox, oy, dpr) {
+function drawLabels(g, sc, sy, ox, oy, dpr) {
+  const zl = clamp(Math.pow(cam.zoom, 0.62), 0.8, 4.6), M = 60 * dpr, cw = g.canvas.width, ch = g.canvas.height, taken = [];
   g.textAlign = 'center'; g.textBaseline = 'bottom';
   const showAll = UI.labels && cam.zoom > (S.alive.length > 80 ? 6 : 2.4);
   g.font = `${11 * dpr}px system-ui,sans-serif`;
   for (const v of S.villages) {
     if (!v.alive) continue;
-    const x = ox + v.x * sc, y = oy + v.y * sc - (60 * sc + 8 * dpr);
-    g.fillStyle = 'rgba(0,0,0,0.55)'; const tw = g.measureText(v.name).width; g.fillRect(x - tw / 2 - 5 * dpr, y - 15 * dpr, tw + 10 * dpr, 17 * dpr);
+    const x = ox + v.x * sc, y = oy + v.y * sy - elevAt(v.x, v.y) * sc - (34 * zl + 6) * dpr;
+    if (x < -M || y < -M || x > cw + M || y > ch + M) continue;
+    g.fillStyle = 'rgba(0,0,0,0.55)'; const tw = g.measureText(v.name).width; g.beginPath(); g.roundRect(x - tw / 2 - 7 * dpr, y - 16 * dpr, tw + 14 * dpr, 19 * dpr, 9 * dpr); g.fill();
     g.fillStyle = '#ffe9b0'; g.fillText(v.name, x, y);
   }
   g.font = `600 ${11 * dpr}px system-ui,sans-serif`;
   for (const h of S.alive) {
     if (!(UI.labels && (h.gen === 1 || showAll || UI.selected === h.id))) continue;
-    const x = ox + h.x * sc, y = oy + h.y * sc - 12 * dpr * clamp(Math.sqrt(cam.zoom), 1, 2.6);
+    const x = ox + h.x * sc, y = oy + h.y * sy - elevAt(h.x, h.y) * sc - 19 * dpr * zl;
+    if (UI.selected === h.id) { const a = VIS.t * 5; g.strokeStyle = '#ffe066'; g.lineWidth = 2 * dpr; g.beginPath(); g.ellipse(x, y + 19 * dpr * zl, (9 + Math.sin(a)) * dpr * zl, (4.5 + Math.sin(a) * 0.5) * dpr * zl, 0, 0, 6.283); g.stroke(); }
+    if (x < -M || y < -M || x > cw + M || y > ch + M) continue;
+    if (UI.selected !== h.id && h.gen !== 1) { if (taken.some(p => Math.abs(p[0] - x) < 44 * dpr && Math.abs(p[1] - y) < 13 * dpr)) continue; taken.push([x, y]); }
     g.lineWidth = 3 * dpr; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.strokeText(h.name, x, y);
     g.fillStyle = h.sex === 'L' ? '#bfe0ff' : '#ffd0e4'; g.fillText(h.name, x, y);
   }

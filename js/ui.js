@@ -14,7 +14,7 @@ function boot(newSeed) {
   $('btnInf').classList.toggle('on', unlimited);
   $('btnPause').textContent = '▶ Jalankan';
   buildTerrain();
-  cam.x = 0; cam.y = 0; cam.zoom = 1; cam.follow = 0;
+  cam.x = 0; cam.y = HOME_Y; cam.zoom = 1; cam.follow = 0; dirReset();
   UI.selected = 0; UI.selAnimal = null; UI.selVillage = null;
   $('log').innerHTML = '';
   $('seedIn').value = seed;
@@ -56,9 +56,10 @@ function resumeWorld() {
   $('btnInf').classList.add('on'); $('btnPause').textContent = '⏸ Jeda'; $('endModal').hidden = true;
   log('statistik', '♾️ Kisah dunia dilanjutkan tanpa batas waktu.', 3);
 }
-$('zin').onclick = () => zoomAt(1.5);
-$('zout').onclick = () => zoomAt(1 / 1.5);
-$('zreset').onclick = () => { cam.x = cam.y = 0; cam.zoom = 1; cam.follow = 0; };
+$('zin').onclick = () => { dirSet(false); zoomAt(1.5); };
+$('zout').onclick = () => { dirSet(false); zoomAt(1 / 1.5); };
+$('btnDir').onclick = () => dirSet(!DIR.on);
+$('zreset').onclick = () => { dirSet(false); cam.x = 0; cam.y = HOME_Y; cam.zoom = 1; cam.follow = 0; };
 $('lbl').onclick = () => { UI.labels = !UI.labels; };
 document.querySelectorAll('.filt').forEach(b => b.onclick = () => {
   document.querySelectorAll('.filt').forEach(x => x.classList.toggle('on', x === b));
@@ -73,32 +74,32 @@ document.addEventListener('keydown', e => {
 });
 
 // ===== kanvas: ukuran, zoom, geser, klik =====
+const pxr = () => Math.min(2, window.devicePixelRatio || 1);
 function resize() {
-  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const r = cv.getBoundingClientRect(), dpr = pxr();
   cv.width = Math.max(200, r.width * dpr); cv.height = Math.max(200, r.height * dpr);
 }
 window.addEventListener('resize', resize);
 function zoomAt(f, sx, sy) {
   const v = VIS.view; if (!v) return;
-  const dpr = window.devicePixelRatio || 1;
   sx = sx ?? cv.width / 2; sy = sy ?? cv.height / 2;
-  const wx = (sx - v.ox) / v.sc, wy = (sy - v.oy) / v.sc;
+  const wx = (sx - v.ox) / v.sc, wy = (sy - v.oy) / v.sy;
   cam.zoom = clamp(cam.zoom * f, 0.6, 14);
-  const base = Math.min(cv.width, cv.height) * 0.44 / W.R, sc = base * cam.zoom;
-  cam.x = wx - (sx - cv.width / 2) / sc; cam.y = wy - (sy - cv.height / 2) / sc;
-  void dpr;
+  const sc = viewBase() * cam.zoom;
+  cam.x = wx - (sx - cv.width / 2) / sc; cam.y = wy - (sy - cv.height / 2) / (sc * TILT);
+  setView(cv.width, cv.height);
 }
-cv.addEventListener('wheel', e => { e.preventDefault(); const dpr = window.devicePixelRatio || 1; const r = cv.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.18 : 1 / 1.18, (e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr); }, { passive: false });
+cv.addEventListener('wheel', e => { e.preventDefault(); dirSet(false); const dpr = pxr(); const r = cv.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.18 : 1 / 1.18, (e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr); }, { passive: false });
 const ptrs = new Map(); let drag = null, pinch0 = 0;
 cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); drag = { x: e.clientX, y: e.clientY, moved: 0 }; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); } });
 cv.addEventListener('pointermove', e => {
   if (!ptrs.has(e.pointerId)) return;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = pxr();
   const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch0) zoomAt(d / pinch0); pinch0 = d; if (drag) drag.moved = 99; return; }
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); dirSet(false); if (pinch0) { const r = cv.getBoundingClientRect(), q = pxr(); zoomAt(d / pinch0, ((a.x + b.x) / 2 - r.left) * q, ((a.y + b.y) / 2 - r.top) * q); } pinch0 = d; if (drag) drag.moved = 99; return; }
   if (!drag) return;
   const dx = e.clientX - prev.x, dy = e.clientY - prev.y; drag.moved += Math.abs(dx) + Math.abs(dy);
-  if (drag.moved > 4) { cam.follow = 0; cam.x -= dx * dpr / VIS.view.sc; cam.y -= dy * dpr / VIS.view.sc; }
+  if (drag.moved > 4) { dirSet(false); cam.follow = 0; cam.x = clamp(cam.x - dx * dpr / VIS.view.sc, -1200, 1200); cam.y = clamp(cam.y - dy * dpr / VIS.view.sy, -1200, 1500); }
 });
 cv.addEventListener('pointerup', e => {
   ptrs.delete(e.pointerId); pinch0 = 0;
@@ -107,15 +108,16 @@ cv.addEventListener('pointerup', e => {
 });
 cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); pinch0 = 0; drag = null; });
 function pickAt(e) {
-  const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect(), v = VIS.view;
-  const wx = ((e.clientX - r.left) * dpr - v.ox) / v.sc, wy = ((e.clientY - r.top) * dpr - v.oy) / v.sc;
-  const tol = 14 * dpr / v.sc * clamp(Math.sqrt(cam.zoom), 1, 2.6);
+  const dpr = pxr(), r = cv.getBoundingClientRect(), v = VIS.view;
+  const wx = ((e.clientX - r.left) * dpr - v.ox) / v.sc, wy = ((e.clientY - r.top) * dpr - v.oy) / v.sc; // satuan dunia, belum dimiringkan
+  const zl = clamp(Math.pow(cam.zoom, 0.62), 0.8, 4.6), up = GLR.ok ? 8 * dpr * zl / v.sc : 0;
+  const tol = 14 * dpr * zl / v.sc, near = (o, lift) => (o.x - wx) ** 2 + (o.y * TILT - elevAt(o.x, o.y) - lift - wy) ** 2;
   let best = null, bd = tol * tol;
-  for (const h of S.alive) { const d = (h.x - wx) ** 2 + (h.y - wy) ** 2; if (d < bd) { bd = d; best = h; } }
-  if (best) { UI.selected = best.id; UI.selAnimal = null; UI.selVillage = null; cam.follow = best.id; if (cam.zoom < 3) cam.zoom = 3; updateInspector(); return; }
-  for (const a of S.animals) { if (!a.alive) continue; const d = (a.x - wx) ** 2 + (a.y - wy) ** 2; if (d < bd) { bd = d; best = a; } }
+  for (const h of S.alive) { const d = near(h, up); if (d < bd) { bd = d; best = h; } }
+  if (best) { dirSet(false); UI.selected = best.id; UI.selAnimal = null; UI.selVillage = null; cam.follow = best.id; if (cam.zoom < 3) cam.zoom = 3; updateInspector(); return; }
+  for (const a of S.animals) { if (!a.alive) continue; const d = near(a, GLR.ok && a.sp === 'burung' ? 55 + up : up); if (d < bd) { bd = d; best = a; } }
   if (best) { UI.selAnimal = best; UI.selected = 0; UI.selVillage = null; updateInspector(); return; }
-  for (const vv of S.villages) { if (!vv.alive) continue; const d = (vv.x - wx) ** 2 + (vv.y - wy) ** 2; if (d < (90 ** 2)) { UI.selVillage = vv; UI.selected = 0; UI.selAnimal = null; updateInspector(); return; } }
+  for (const vv of S.villages) { if (!vv.alive) continue; const d = near(vv, 0); if (d < (90 ** 2)) { UI.selVillage = vv; UI.selected = 0; UI.selAnimal = null; updateInspector(); return; } }
   UI.selected = 0; cam.follow = 0; updateInspector();
 }
 
@@ -124,12 +126,13 @@ const FILT = {
   all: () => true, imp: e => e.imp >= 3, life: e => ['lahir', 'mati', 'nikah'].includes(e.type),
   temu: e => ['temu', 'alat', 'era', 'bangun', 'riset', 'kerja'].includes(e.type), pikir: e => e.type === 'pikir', alam: e => ['alam', 'desa', 'statistik', 'era'].includes(e.type),
 };
-function stampTxt(e) { return `Th ${e.y} · H${e.doy + 1}${SPEEDS[S.speedIdx].f <= DAY ? ' · ' + String(e.hr).padStart(2, '0') + ':00' : ''}`; }
+function stampTxt(e) { return `Th ${e.y} · H${e.doy + 1}`; }
 function flushLog() {
   if (!S.logQueue.length) return;
   const box = $('log'), atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   const frag = document.createDocumentFragment();
   for (const e of S.logQueue) {
+    if (e.type === 'temu' || e.type === 'era' || (e.type === 'mati' && /^🕯️ (Adam|Hawa) wafat/.test(e.text))) banner(e);
     const d = document.createElement('div');
     d.className = `le t-${e.type} imp${e.imp}`; d.dataset.type = e.type; d.dataset.imp = e.imp;
     d.innerHTML = `<time>${stampTxt(e)}</time><div></div>`; d.lastChild.textContent = e.text;
@@ -147,6 +150,8 @@ function applyFilter() {
 }
 
 // ===== panel samping =====
+const HTML = {};
+function setH(id, h) { if (HTML[id] !== h) { HTML[id] = h; $(id).innerHTML = h; } } // hanya sentuh DOM bila berubah
 const WX_ICON = { cerah: '☀️', berawan: '⛅', hujan: '🌧️', badai: '⛈️', salju: '🌨️', 'badai salju': '🌬️' };
 function updateSide(force) {
   const p = S.alive, men = p.filter(h => h.sex === 'L').length, kids = p.filter(h => ageY(h) < 15).length;
@@ -155,23 +160,23 @@ function updateSide(force) {
     ['Desa', S.villages.filter(v => v.alive).length], ['Generasi', S.stats.maxGen], ['Pasangan', S.stats.marriages + 1],
     ['Lahir', S.stats.born], ['Wafat', S.stats.deaths], ['Karya seni', S.stats.arts],
   ];
-  $('stats').innerHTML = st.map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+  setH('stats', st.map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join(''));
   $('era').textContent = '🏛️ ' + currentEra().name;
   $('techN').textContent = S.tech.size;
   if (force || $('techs').childElementCount !== S.techLog.length) $('techs').innerHTML = S.techLog.length ? S.techLog.map(t => `<span title="Ditemukan ${t.who}, tahun ${yearOf(t.day)}">${t.icon} ${t.name}</span>`).join('') : '<span style="opacity:.6">Belum ada…</span>';
   const rs = Object.entries(S.research || {}).filter(([id]) => !S.tech.has(id)).map(([id, r]) => [TECH[id], r.p / techCost(TECH[id]) / r.need, r]).sort((a, b) => b[1] - a[1]).slice(0, 4);
-  $('research').innerHTML = rs.length ? rs.map(([t, f, r]) => { const ld = S.byId.get(r.lead); return `<div class="rs">${t.icon} ${t.name} <span style="color:var(--mute)">· ${Math.floor((S.day - r.start) / YEAR_DAYS)} th${ld ? ' · ' + ld.name : ''}</span>${bar(Math.min(0.99, f), '#b48cff')}</div>`; }).join('') : '<span style="opacity:.6">Belum ada…</span>';
+  setH('research', rs.length ? rs.map(([t, f, r]) => { const ld = S.byId.get(r.lead); return `<div class="rs">${t.icon} ${t.name} <span style="color:var(--mute)">· ${Math.floor((S.day - r.start) / YEAR_DAYS)} th${ld ? ' · ' + ld.name : ''}</span>${bar(Math.min(0.99, f), '#b48cff')}</div>`; }).join('') : '<span style="opacity:.6">Belum ada…</span>');
   const jc = Object.entries(S.jobCount || {}).sort((a, b) => b[1] - a[1]);
-  $('jobs').innerHTML = jc.length ? jc.map(([id, n]) => `<span title="${JOB[id].name}">${JOB[id].icon} ${JOB[id].name} ${n}</span>`).join('') : '<span style="opacity:.6">Belum ada (dihitung tiap akhir tahun)</span>';
+  setH('jobs', jc.length ? jc.map(([id, n]) => `<span title="${JOB[id].name}">${JOB[id].icon} ${JOB[id].name} ${n}</span>`).join('') : '<span style="opacity:.6">Belum ada (dihitung tiap akhir tahun)</span>');
   const cnt = {}; for (const a of S.animals) if (a.alive) cnt[a.sp] = (cnt[a.sp] || 0) + 1;
-  $('animals').innerHTML = SPECIES.map(s => `<span title="${s.name}">${s.emoji} ${cnt[s.id] || 0}</span>`).join('');
+  setH('animals', SPECIES.map(s => `<span title="${s.name}">${s.emoji} ${cnt[s.id] || 0}</span>`).join(''));
   const w = S.weather, se = season();
   $('wx').textContent = `${WX_ICON[w.type] || '☀️'} ${w.type} · ${w.temp}°C · 🍃 ${Math.round(w.windS * 3.6)} km/j${S.drought ? ' · 🌵 kemarau' : ''}`;
   drawMini();
   void se;
 }
 function drawMini() {
-  const c = $('mini'), dpr = window.devicePixelRatio || 1, r = c.getBoundingClientRect();
+  const c = $('mini'), dpr = pxr(), r = c.getBoundingClientRect();
   if (c.width !== Math.round(r.width * dpr)) { c.width = r.width * dpr; c.height = r.height * dpr; }
   const x = c.getContext('2d'), H = S.stats.popHist.concat([{ y: yearOf(S.day), pop: popCount() }]);
   x.clearRect(0, 0, c.width, c.height);
@@ -237,22 +242,79 @@ function updateInspector() {
   `;
 }
 
+// ===== kamera sutradara: menyorot peristiwa penting secara otomatis =====
+const DIR = { on: true, t: 0, seen: 0, step: 0, to: null };
+function dirReset() { DIR.t = 0; DIR.seen = 0; DIR.step = 0; DIR.to = null; BAN.q.length = 0; BAN.t = 0; $('banner').className = ''; $('dirCap').hidden = true; }
+function dirSet(on) {
+  if (DIR.on === on) return;
+  DIR.on = on; $('btnDir').classList.toggle('aktif', on); $('btnDir').setAttribute('aria-pressed', on);
+  if (on) { DIR.t = 0; cam.follow = 0; UI.selected = 0; } else { $('dirCap').hidden = true; DIR.to = null; }
+}
+function dirStep(dt) {
+  if (!DIR.on || !$('startModal').hidden || !$('endModal').hidden || S.paused || S.over) return;
+  DIR.t -= dt;
+  const f = S.focus, wide = () => ({ x: 0, y: HOME_Y, zoom: 1 });
+  if (f && f.n !== DIR.seen && (DIR.t <= 0 || (DIR.to && !DIR.to.ev && DIR.to.age > 3))) {
+    DIR.seen = f.n; DIR.t = 7.5; DIR.to = { x: f.x, y: f.y, id: f.id, zoom: f.t === 'desa' ? 2.6 : 4, ev: true, age: 0, text: f.text };
+  } else if (DIR.t <= 0) {
+    DIR.step++;
+    const vs = S.villages.filter(v => v.alive), h = S.alive.length ? S.alive[(Math.random() * S.alive.length) | 0] : null;
+    if (DIR.step === 1 && S.alive[0]) { const a = S.alive[0]; DIR.to = { x: a.x, y: a.y, id: a.id, zoom: 5, age: 0, text: '👫 Adam & Hawa memulai hidup mereka' }; DIR.t = 9; }
+    else if (DIR.step % 3 === 2 || !h) { DIR.to = { ...wide(), age: 0, text: '🌍 Seluruh dunia' }; DIR.t = 11; }
+    else if (DIR.step % 3 === 0 && vs.length) { const v = vs[(Math.random() * vs.length) | 0]; DIR.to = { x: v.x, y: v.y, zoom: 2.6, age: 0, text: `🏘️ ${v.name}, ${v.pop || S.alive.length} jiwa` }; DIR.t = 10; }
+    else { DIR.to = { x: h.x, y: h.y, id: h.id, zoom: 4.4, age: 0, text: `${ACTS[h.task] ? ACTS[h.task].icon : '👤'} ${h.name} sedang ${ACTS[h.task] ? ACTS[h.task].name : 'berjalan'}` }; DIR.t = 9; }
+  }
+  const o = DIR.to; if (!o) return; o.age += dt;
+  if (o.id) { const h = S.byId.get(o.id); if (h && h.alive) { o.x = h.x; o.y = h.y; } }
+  const ty = o.zoom === 1 ? o.y : o.y - elevAt(o.x, o.y) / TILT - 6, r = 1 - Math.exp(-dt * 1.5);
+  cam.zoom *= Math.pow(o.zoom / cam.zoom, r); cam.x += (o.x - cam.x) * r; cam.y += (ty - cam.y) * r;
+  if (o.text && $('dirCap').textContent !== o.text) $('dirCap').textContent = o.text;
+  $('dirCap').hidden = !o.text;
+}
+
+// ===== kartu peristiwa besar =====
+const BAN = { q: [], t: 0 };
+function banner(e) {
+  if (e.type === 'temu') { const t = S.techLog[S.techLog.length - 1], x = S.techLog.find(q => e.text.includes(`${q.icon} ${q.name} —`)) || t; if (!x) return; BAN.q.push({ i: x.icon, a: 'Penemuan baru', b: x.name, c: `oleh ${x.who}, tahun ke-${yearOf(x.day)}` }); }
+  else if (e.type === 'era') { if (!e.text.includes('ERA BARU')) return; BAN.q.push({ i: '🏛️', a: 'Zaman baru dimulai', b: currentEra().name, c: `tahun ke-${yearOf(S.day)}`, big: 1 }); }
+  else BAN.q.push({ i: '🕯️', a: 'Perpisahan', b: e.text.includes('Adam') ? 'Adam telah tiada' : 'Hawa telah tiada', c: 'Seluruh keturunannya berduka' });
+  while (BAN.q.length > 3) BAN.q.splice(BAN.q.findIndex(q => !q.big) < 0 ? 0 : BAN.q.findIndex(q => !q.big), 1);
+}
+function bannerStep(dt) {
+  if (BAN.t > 0) { BAN.t -= dt; if (BAN.t <= 0.35) $('banner').classList.remove('buka'); return; }
+  const n = BAN.q.shift(); if (!n || !$('endModal').hidden) return;
+  $('banner').innerHTML = `<span class="bi">${n.i}</span><span><small>${n.a}</small><b>${n.b}</b><em>${n.c}</em></span>`;
+  $('banner').className = 'buka' + (n.big ? ' besar' : ''); BAN.t = n.big ? 4.6 : 3.4;
+}
+
+// ===== "Berikutnya": alasan untuk terus menonton =====
+function updateNext() {
+  const rs = Object.entries(S.research || {}).filter(([id]) => !S.tech.has(id)).map(([id, r]) => [TECH[id], r.p / techCost(TECH[id]) / r.need]).sort((a, b) => b[1] - a[1])[0];
+  const p = popCount(), goal = [10, 50, 100, 250, 500, 1000].find(m => m > p), rows = [];
+  if (rs) rows.push([`${rs[0].icon} ${rs[0].name}`, Math.min(0.99, rs[1]), rs[1] > 0.75 ? 'hampir ditemukan!' : 'sedang dicoba-coba']);
+  if (goal && p > 0) rows.push([`👪 ${goal} jiwa`, p / goal, `kini ${p}`]);
+  const e = ERAS.find(x => x.need.length && ERAS.indexOf(x) > ERAS.indexOf(currentEra())); if (e) rows.push([`🏛️ ${e.name}`, e.need.filter(has).length / e.need.length, `butuh ${e.need.filter(n => !has(n)).map(n => TECH[n].name).join(', ')}`]);
+  setH('next', '<b>Berikutnya</b>' + rows.map(([a, f, c]) => `<div><span>${a}</span><i><u style="width:${Math.round(f * 100)}%"></u></i><small>${c}</small></div>`).join(''));
+}
+
 // ===== loop =====
 function frame(t) {
-  const dt = Math.min(0.1, (t - (UI.lastT || t)) / 1000); UI.lastT = t;
+  const raf = t - (UI.lastT || t), dt = Math.min(0.1, raf / 1000), c0 = performance.now(); UI.lastT = t;
   advance(dt);
   if (cv.width < 10) resize();
+  dirStep(dt); bannerStep(dt);
   renderFrame(cv, g, S.paused ? dt * 0.3 : dt);
   flushLog();
   const left = S.unlimited ? S.real : Math.max(0, MAX_REAL_SECONDS - S.real);
   $('timer').textContent = `${S.unlimited ? '∞ ' : ''}${String(Math.floor(left / 60)).padStart(2, '0')}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
   $('timer').classList.toggle('low', !S.unlimited && left < 60);
-  const se = season(), hr = Math.floor((S.simTime / 3600) % 24), mi = Math.floor((S.simTime / 60) % 60);
+  const se = season();
   $('clk').textContent = `Tahun ${yearOf(S.day)} · Hari ${(S.day % YEAR_DAYS) + 1}`;
-  $('clk2').textContent = `${se.icon} ${se.name}${SPEEDS[S.speedIdx].f <= DAY ? ` · ${String(hr).padStart(2, '0')}:${String(mi).padStart(2, '0')}` : ''}${S.paused && !S.over ? ' · dijeda' : ''}`;
+  $('clk2').textContent = `${se.icon} ${se.name}${S.paused && !S.over ? ' · dijeda' : ''}`;
   $('lagChip').hidden = !S.lag;
-  UI.sideT -= dt; if (UI.sideT <= 0) { updateSide(); UI.sideT = 0.5; }
+  UI.sideT -= dt; if (UI.sideT <= 0) { updateSide(); updateNext(); UI.sideT = 0.5; }
   UI.inspT -= dt; if (UI.inspT <= 0) { updateInspector(); UI.inspT = 0.4; }
+  UI.cpu = (UI.cpu || 0) * 0.95 + (performance.now() - c0) * 0.05; glTune(raf, UI.cpu);
   requestAnimationFrame(frame);
 }
 
@@ -357,7 +419,7 @@ function narrative({ years, pop, era, adam, hawa, avgAdult }) {
   return s;
 }
 function drawSumChart() {
-  const c = $('sumChart'), dpr = window.devicePixelRatio || 1, r = c.getBoundingClientRect();
+  const c = $('sumChart'), dpr = pxr(), r = c.getBoundingClientRect();
   c.width = r.width * dpr; c.height = r.height * dpr;
   const x = c.getContext('2d'), H = S.stats.popHist;
   if (H.length < 2) { x.fillStyle = '#9db3a4'; x.font = `${12 * dpr}px system-ui`; x.fillText('Data kurang dari 2 tahun — grafik populasi muncul jika simulasi berjalan lebih lama.', 12 * dpr, 24 * dpr); return; }
@@ -373,10 +435,11 @@ function drawSumChart() {
 
 // ===== uji cepat (untuk pengembang) =====
 window.__dunia = {
-  ff(years) { const was = S.paused; S.paused = false; const t0 = performance.now(); for (let i = 0; i < years * YEAR_DAYS && !S.over; i++) { dailyTick(); S.simTime = S.day * DAY + 1; } S.paused = was; return { ms: Math.round(performance.now() - t0), year: yearOf(S.day), pop: popCount(), tech: S.tech.size, vil: S.villages.filter(v => v.alive).length, era: currentEra().name, causes: S.stats.causes }; },
+  ff(years) { const was = S.paused; S.paused = false; const t0 = performance.now(); for (let i = 0; i < years * YEAR_DAYS && !S.over; i++) { dailyTick(); S.simTime = S.day * DAY + 1; } S.paused = was; for (const h of S.alive) { const hh = S.households.get(h.hh); if (hh) { h.x = hh.x; h.y = hh.y + 7; } } return { ms: Math.round(performance.now() - t0), year: yearOf(S.day), pop: popCount(), tech: S.tech.size, vil: S.villages.filter(v => v.alive).length, era: currentEra().name, causes: S.stats.causes }; },
   get S() { return S; },
 };
 
-boot(seed);
+glInit();
 resize();
+boot(seed);
 requestAnimationFrame(frame);

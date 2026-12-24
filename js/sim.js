@@ -25,7 +25,7 @@ function initSim(seed) {
       toolsMade: 0, toolsFixed: 0, maxGen: 1, marriages: 0, disasters: [], yearAgg: { born: 0, died: 0, causes: {} },
       firstOf: {}, oldest: null,
     },
-    logQueue: [], budget: 4, impBudget: 8, thoughtBudget: 1,
+    fx: [], focus: null, logQueue: [], budget: 4, impBudget: 8, thoughtBudget: 1,
   };
   S.floraCount0 = S.flora.length;
 
@@ -119,6 +119,12 @@ function log(type, text, imp = 1) {
   const e = { ...stamp(), type, text, imp };
   S.logQueue.push(e);
   return true;
+}
+// titipan peristiwa untuk tampilan (efek & kamera); tidak memengaruhi jalannya simulasi
+function fx(t, o, text, more) {
+  const e = { t, x: o.x, y: o.y, ...more };
+  if (S.fx.length < 40) S.fx.push(e);
+  if (text) S.focus = { ...e, id: o.name && o.traits ? o.id : 0, text, n: (S.focus ? S.focus.n : 0) + 1 };
 }
 function milestone(text) { S.stats.milestones.push({ day: S.day, text }); }
 function first(key, text) { if (S.stats.firstOf[key]) return false; S.stats.firstOf[key] = S.day; milestone(text); return true; }
@@ -282,8 +288,12 @@ function ecologyDay(se) {
       const n = cnt[sp.id] || 0;
       const rate = n < 2 ? 0 : 0.03 * n * (1 - n / sp.cap) * (winter ? 0.3 : 1);
       if (S.rnd() < rate) {
-        const par = S.animals.find(a => a.alive && a.sp === sp.id && S.rnd() < 0.3) || S.animals.find(a => a.alive && a.sp === sp.id);
-        if (par) S.animals.push(makeAnimal(sp, par.x + gauss() * 15, par.y + gauss() * 15, S.rnd));
+        const fam = S.animals.filter(a => a.alive && a.sp === sp.id), par = fam.length ? pick(fam) : null;
+        if (par) { // anak menyebar mencari wilayah baru selama habitatnya cocok
+          let x = par.x + gauss() * 12, y = par.y + gauss() * 12;
+          for (let q = 0; q < 6; q++) { const nx = par.x + gauss() * 220, ny = par.y + gauss() * 220; if (sp.biomes.includes(S.world.typeAt(nx, ny))) { x = nx; y = ny; break; } }
+          S.animals.push(makeAnimal(sp, x, y, S.rnd));
+        }
       }
     }
     for (const a of S.animals) if (a.alive && S.rnd() < 0.0018) a.alive = false;
@@ -349,6 +359,7 @@ function discover(h, t) {
   S.techLog[S.techLog.length - 1].yrs = yrs;
   log('temu', `💡 PENEMUAN: ${t.icon} ${t.name} — ${t.story(h.name)}${yrs >= 1 ? ` (setelah ±${Math.round(yrs)} tahun percobaan dari generasi ke generasi)` : ''}`, 3);
   milestone(`${t.icon} ${t.name} ditemukan oleh ${h.name}`);
+  fx('temu', h, `${t.icon} ${h.name} menemukan ${t.name}`, { icon: t.icon });
   // efek langsung
   if (t.id === 'domestikasi') { const v = S.villages[h.vil]; v.herd.kambing += 3; }
   if (t.id === 'berteduh') for (const hh of S.households.values()) if (hh.shelter < 1 && hh.vil === h.vil) hh.build = 0.5;
@@ -776,6 +787,7 @@ function marriageDay() {
 function marry(m, w) {
   m.partner = w.id; w.partner = m.id; m.love = w.love = 0.6 + S.rnd() * 0.4; m.lonely = w.lonely = 0;
   S.stats.marriages++;
+  fx('nikah', w, notable(m) || notable(w) || popCount() < 60 ? `💞 Pernikahan ${m.name} & ${w.name}` : '');
   const v = S.villages[m.vil];
   const sp = homeSpot(v);
   const hh = makeHousehold(v, sp.x, sp.y);
@@ -807,6 +819,7 @@ function giveBirth(mo) {
     S.stats.born++; S.stats.yearAgg.born++;
   }
   mo.happy = Math.min(1, mo.happy + 0.3); if (fa) fa.happy = Math.min(1, fa.happy + 0.25);
+  fx('lahir', mo, notable(mo) || popCount() < 60 ? `👶 Kelahiran ${names.map(k => k.name).join(' & ')}` : '');
   const kidTxt = names.map(k => `${k.name} (${k.sex === 'L' ? 'laki-laki' : 'perempuan'})`).join(' dan ');
   const imp = notable(mo) || (fa && notable(fa)) || popCount() < 25 ? 3 : bigWorld() && fast() ? 1 : 2;
   log('lahir', `👶 ${founder ? 'Seperti kisah turun-temurun, sepasang bayi kembar laki-laki dan perempuan' : n > 1 ? 'Bayi kembar' : 'Seorang bayi'} lahir dari ${mo.name}${fa ? ' & ' + fa.name : ''}: ${kidTxt}.`, imp);
@@ -824,6 +837,7 @@ function die(h, cause, detail) {
     log('celaka', `😰 ${h.name} nyaris tewas — ${detail} — namun berhasil selamat dan perlahan pulih.`, 3);
     return;
   }
+  fx('mati', h, notable(h) ? `🕯️ Mengenang ${h.name}` : '', { big: notable(h) });
   h.alive = false; h.died = S.day; h.cause = cause; h.causeText = detail || CAUSES[cause];
   S.stats.deaths++; S.stats.causes[cause] = (S.stats.causes[cause] || 0) + 1;
   S.stats.yearAgg.died++; S.stats.yearAgg.causes[cause] = (S.stats.yearAgg.causes[cause] || 0) + 1;
@@ -910,6 +924,7 @@ function migrate(v) {
   }
   if (has('domestikasi') && v.herd.kambing > 4) { v.herd.kambing -= 2; nv.herd.kambing += 2; }
   log('desa', `🏕️ ${moved} orang dipimpin keluarga ${familyName(pioneer)} meninggalkan ${v.name} dan mendirikan desa baru: ${name}.`, 3);
+  fx('desa', nv, `🏕️ Desa baru: ${name}`);
   first('desa2', `Desa kedua berdiri: ${name}`);
 }
 
