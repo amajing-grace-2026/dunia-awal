@@ -785,7 +785,7 @@ function marry(m, w) {
     p.hh = hh.id; p.vil = v.id; hh.members.push(p.id);
   }
   // bawa anak (pernikahan kedua)
-  for (const p of [m, w]) for (const kid of p.kids) { const k = S.byId.get(kid); if (k && k.alive && !k.partner && ageY(k) < 14) { const o = S.households.get(k.hh); if (o) o.members = o.members.filter(i => i !== k.id); k.hh = hh.id; k.vil = v.id; hh.members.push(k.id); } }
+  for (const p of [m, w]) for (const kid of p.kids) { const k = S.byId.get(kid); if (k && k.alive && !k.partner && ageY(k) < 14) { const o = S.households.get(k.hh); if (o) { o.members = o.members.filter(i => i !== k.id); if (!o.members.length) S.households.delete(o.id); } k.hh = hh.id; k.vil = v.id; hh.members.push(k.id); } }
   hh.shelter = has('berteduh') ? 0 : 0; hh.food = 4;
   const sib = related(m, w) === 1;
   const imp = notable(m) || notable(w) || popCount() < 30 ? 3 : 2;
@@ -864,6 +864,8 @@ function adopt(o, deadParent) {
 }
 
 function monthlyVillage(se) {
+  // buang rumah tangga yang sudah kosong agar simulasi panjang tidak makin berat
+  for (const hh of S.households.values()) if (!hh.members.some(id => S.byId.get(id)?.alive)) S.households.delete(hh.id);
   for (const v of S.villages) {
     if (!v.alive) continue;
     if (v.founded === S.day) continue;
