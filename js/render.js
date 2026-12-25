@@ -485,17 +485,18 @@ function drawLabels(g, dpr) {
     if (!v.alive) continue;
     const q = proj(v.x, v.y), x = q[0], y = q[1] - (34 * zl + 6) * dpr;
     if (x < -M || y < -M || x > cw + M || y > ch + M) continue;
-    g.fillStyle = 'rgba(0,0,0,0.55)'; const tw = g.measureText(v.name).width; g.beginPath(); g.roundRect(x - tw / 2 - 7 * dpr, y - 16 * dpr, tw + 14 * dpr, 19 * dpr, 9 * dpr); g.fill();
-    g.fillStyle = '#ffe9b0'; g.fillText(v.name, x, y);
+    g.fillStyle = 'rgba(0,0,0,0.55)'; const nm = (v.watak ? WATAK[v.watak].icon + ' ' : '') + v.name, tw = g.measureText(nm).width; g.beginPath(); g.roundRect(x - tw / 2 - 7 * dpr, y - 16 * dpr, tw + 14 * dpr, 19 * dpr, 9 * dpr); g.fill();
+    g.fillStyle = '#ffe9b0'; g.fillText(nm, x, y);
   }
   g.font = `600 ${11 * dpr}px system-ui,sans-serif`;
   for (const h of S.alive) {
-    if (!(UI.labels && (h.gen === 1 || showAll || UI.selected === h.id))) continue;
+    const kep = cam.zoom > 1.8 && S.fav && !S.fav.end && S.fav.head === h.id;
+    if (!(UI.labels && (kep || h.gen === 1 || showAll || UI.selected === h.id))) continue;
     const q = proj(h.x, h.y), x = q[0], y = q[1] - 19 * dpr * zl;
     if (UI.selected === h.id) { const a = VIS.t * 5; g.strokeStyle = '#ffe066'; g.lineWidth = 2 * dpr; g.beginPath(); g.ellipse(x, y + 19 * dpr * zl, (9 + Math.sin(a)) * dpr * zl, (4.5 + Math.sin(a) * 0.5) * dpr * zl, 0, 0, 6.283); g.stroke(); }
     if (x < -M || y < -M || x > cw + M || y > ch + M) continue;
-    if (UI.selected !== h.id && h.gen !== 1) { if (taken.some(p => Math.abs(p[0] - x) < 44 * dpr && Math.abs(p[1] - y) < 13 * dpr)) continue; taken.push([x, y]); }
-    g.lineWidth = 3 * dpr; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.strokeText(h.name, x, y);
-    g.fillStyle = h.sex === 'L' ? '#bfe0ff' : '#ffd0e4'; g.fillText(h.name, x, y);
+    if (UI.selected !== h.id && h.gen !== 1 && !kep) { if (taken.some(p => Math.abs(p[0] - x) < 44 * dpr && Math.abs(p[1] - y) < 13 * dpr)) continue; taken.push([x, y]); }
+    g.lineWidth = 3 * dpr; g.strokeStyle = 'rgba(0,0,0,0.75)'; const nm = (S.favIds && S.favIds.has(h.id) ? '⭐ ' : '') + h.name; g.strokeText(nm, x, y);
+    g.fillStyle = h.sex === 'L' ? '#bfe0ff' : '#ffd0e4'; g.fillText(nm, x, y);
   }
 }

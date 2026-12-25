@@ -4,7 +4,7 @@
 function guardInit() {
   S.guard = { energy: 50, next: 25, hist: [], recent: [], used: {}, casts: 0 };
   S.mods = []; S.wm = {}; S.later = []; S.choice = null; S.story = [];
-  S.holdT = 5; S.quiet = 0; S.pT = -99; S.rainHold = 0; S.stormHold = 0;
+  goalInit(); S.holdT = 5; S.quiet = 0; S.pT = -99; S.rainHold = 0; S.stormHold = 0;
 }
 
 // ===== kecepatan pintar: melaju saat sepi, melambat saat ada peristiwa =====
@@ -30,6 +30,7 @@ const wmod = k => S.wm[k] || 1;
 function addMod(v, k, m, years) { S.mods.push({ vil: v ? v.id : -1, k, m, until: S.day + Math.round(years * YEAR_DAYS) }); modsApply(); }
 function modsApply() {
   S.wm = {}; for (const v of S.villages) v.m = null;
+  for (const v of S.villages) if (v.alive && v.watak) v.m = { ...WATAK[v.watak].m };
   for (const o of S.mods) {
     if (o.vil < 0) S.wm[o.k] = clamp((S.wm[o.k] || 1) * o.m, 0.4, 2);
     else { const v = S.villages[o.vil]; v.m = v.m || {}; v.m[o.k] = clamp((v.m[o.k] || 1) * o.m, 0.3, 2.2); }
@@ -56,7 +57,7 @@ function guardDay() {
 }
 function guardGain(t) { if (S.guard) S.guard.energy = Math.min(100, S.guard.energy + (t === 'temu' ? 6 : t === 'lahir' ? 1 : t === 'desa' ? 5 : 0)); }
 function guardReal(dt) {
-  const G = S.guard; G.energy = Math.min(100, G.energy + dt * 0.35);
+  const G = S.guard; G.energy = Math.min(100, G.energy + dt * 0.35 * (1 + 0.12 * guardLevel()));
   if (S.real >= G.next && !openChoice()) G.next = S.real + 12;
 }
 
@@ -88,7 +89,7 @@ function moveVillage(v) {
   nv.herd = v.herd; v.herd = { kambing: 0, sapi: 0, ayam: 0, kuda: 0 };
   for (const hh of homes(v)) { hh.vil = nv.id; const p = homeSpot(nv); hh.x = p.x; hh.y = p.y; hh.shelter = Math.max(0, hh.shelter - 1); hh.build = 0.5; }
   for (const h of folk(v)) { h.vil = nv.id; nv.pop++; }
-  nv.leader = v.leader; v.leader = 0; v.pop = 0; v.alive = false; nv.epidemic = v.epidemic;
+  nv.ch = v.ch; nv.watak = v.watak; nv.watakAt = v.watakAt; nv.leader = v.leader; v.leader = 0; v.pop = 0; v.alive = false; nv.epidemic = v.epidemic;
   S.floraDirty = true;
   return nv;
 }
@@ -124,6 +125,7 @@ function castPower(id, v) {
   const r = p.run(v); if (!r) return false;
   if (S.alive.some(h => !h.alive)) S.alive = S.alive.filter(h => h.alive);
   G.energy -= p.cost; G.casts++; G.used[id] = (G.used[id] || 0) + 1;
+  addCh(v, CH_POW[id], 0.8);
   S.pT = -99; fx('kuasa', v, `${p.icon} ${p.name} untuk ${v.name}`, { icon: p.icon });
   log('pilihan', `${p.icon} ${r}`, 3);
   return true;
@@ -239,7 +241,9 @@ function answer(i, auto) {
   const title = d.q(ch.c, v)[0]; S.choice = null;
   const res = o[2](ch.c, v), G = S.guard;
   if (S.alive.some(h => !h.alive)) S.alive = S.alive.filter(h => h.alive);
-  G.hist.push({ n: ch.c.n, day: S.day, q: title, pick: o[0], res, auto: !!auto, after: '' }); if (G.hist.length > 60) G.hist.shift();
+  G.hist.push({ n: ch.c.n, day: S.day, q: title, pick: o[0], res, auto: !!auto, after: '' }); if (G.hist.length > 60 && !G.hist.shift().auto) G.cut = (G.cut || 0) + 1;
+  if (!auto) collect('p_' + ch.id + i);
+  addCh(v, (CH_OPT[ch.id] || [])[i], auto ? 1 : 1.6);
   G.next = S.real + 70 + S.rnd() * 40; if (!auto) G.energy = Math.min(100, G.energy + 10);
   log('pilihan', `⚖️ ${auto ? 'Warga memutuskan sendiri' : 'Keputusanmu'}: ${o[0].toLowerCase()}. ${res}`, 3);
   S.pT = -99; const w = S.villages[ch.c.vil]; fx('kuasa', w, `⚖️ ${o[0]}`, { icon: '⚖️' });
@@ -254,6 +258,7 @@ function unpackWorld(o) {
   initSim(o.seed); const base = S;
   S = { ...base, ...o, rnd: mulberry32((Math.random() * 2 ** 31) | 0), fx: [], logQueue: [], floraDirty: true, over: false, endReason: '', paused: true, lag: false, choice: null };
   S.guard.next = Math.max(S.guard.next, S.real + 15); S.pT = Math.min(S.pT, S.real);
+  if (S.fav && !S.fav.end) favRefresh();
   modsApply(); updateAvailTechs();
 }
 // dunia tetap berputar saat pemain pergi: 1 tahun per 30 menit, paling lama 25 tahun

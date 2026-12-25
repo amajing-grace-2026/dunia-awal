@@ -174,9 +174,10 @@ function season() { return SEASONS[Math.floor((S.day % YEAR_DAYS) / 91.25)]; }
 function frailDay() {
   let f = 0, m = 0, g = 0, b = 0; // g, b: anak perempuan & laki-laki
   for (const h of S.alive) if (h.alive && ageY(h) < 40) { const kid = ageY(h) < 20; if (h.sex === 'P') { f++; if (kid) g++; } else { m++; if (kid) b++; } }
-  const was = S.frail;
   S.frail = S.day > 12 * YEAR_DAYS && (popCount() < 12 || f < 3 || m < 2) ? { g, b } : null;
-  if (S.frail && !was && S.day - (S.frailAt ?? -1e9) > 15 * YEAR_DAYS) {
+  // diberitakan hanya bila memang merosot, bukan karena dunia masih muda
+  const drop = !f || !m || (S.stats.peak >= 14 && popCount() <= S.stats.peak * 0.6);
+  if (S.frail && drop && S.day - (S.frailAt ?? -1e9) > 15 * YEAR_DAYS) {
     S.frailAt = S.day; pulse(2);
     log('alam', `⚠️ Masa genting: tinggal ${popCount()} manusia di dunia. Mereka saling menjaga lebih erat dan berharap lahirnya anak-anak baru.`, 3, true);
   }
@@ -188,7 +189,7 @@ function dailyTick() {
   const doy = S.day % YEAR_DAYS, se = season();
   if (doy === 0) yearEnd();
   weatherDay(se, doy);
-  guardDay();
+  guardDay(); tujuanDay();
   ecologyDay(se);
   for (const v of S.villages) { v.pop = 0; v.sick = 0; v.farmersToday = 0; }
   for (const h of S.alive) { const v = S.villages[h.vil]; v.pop++; if (h.sick) v.sick++; }
@@ -359,7 +360,7 @@ function tryInvent(h, task) {
   const t = list[(S.rnd() * list.length) | 0];
   if (S.tech.has(t.id)) return;
   const T = h.traits, job = h.job ? JOB[h.job] : null;
-  let c = (0.3 + T.cur) * (0.3 + T.cre) * (job && job.research ? job.research : 1) * (task === 'riset' ? 1.5 : task === 'jelajah' ? 1.2 : 1);
+  let c = vmod(S.villages[h.vil], 'ilmu') * (0.3 + T.cur) * (0.3 + T.cre) * (job && job.research ? job.research : 1) * (task === 'riset' ? 1.5 : task === 'jelajah' ? 1.2 : 1);
   if (t.id === 'api' && S.lightning > 0) c *= 6;
   S.rDay[t.id] = (S.rDay[t.id] || 0) + c;
   let r = S.research[t.id];
@@ -390,6 +391,7 @@ function discover(h, t) {
   S.techLog.push({ id: t.id, name: t.name, icon: t.icon, day: S.day, who: h.name, whoId: h.id, age: Math.floor(ageY(h)) });
   const rs = S.research[t.id], yrs = rs ? (S.day - rs.start) / YEAR_DAYS : 0;
   S.techLog[S.techLog.length - 1].yrs = yrs;
+  if (S.favIds && S.favIds.has(h.id)) favNews([S.fav.head], `${h.name} dari keluarga favoritmu menemukan ${t.icon} ${t.name}!`);
   log('temu', `💡 PENEMUAN: ${t.icon} ${t.name} — ${t.story(h.name)}${yrs >= 1 ? ` (setelah ±${Math.round(yrs)} tahun percobaan dari generasi ke generasi)` : ''}`, 3);
   milestone(`${t.icon} ${t.name} ditemukan oleh ${h.name}`);
   fx('temu', h, `${t.icon} ${h.name} menemukan ${t.name}`, { icon: t.icon });
@@ -835,7 +837,7 @@ function marry(m, w) {
   hh.shelter = has('berteduh') ? 0 : 0; hh.food = 4;
   const sib = related(m, w) === 1;
   const imp = notable(m) || notable(w) || popCount() < 30 ? 3 : 2;
-  log('nikah', `💞 ${m.name} dan ${w.name} saling jatuh cinta dan memutuskan hidup bersama${sib ? ' (belum ada keluarga lain di dunia ini)' : ''}.`, imp);
+  if (!favNews([m.id, w.id], `💞 ${m.name} dan ${w.name} menikah.`)) log('nikah', `💞 ${m.name} dan ${w.name} saling jatuh cinta dan memutuskan hidup bersama${sib ? ' (belum ada keluarga lain di dunia ini)' : ''}.`, imp);
   first('nikah', `Pernikahan pertama generasi baru: ${m.name} & ${w.name}`);
 }
 
@@ -857,7 +859,8 @@ function giveBirth(mo) {
   fx('lahir', mo, notable(mo) || popCount() < 60 ? `👶 Kelahiran ${names.map(k => k.name).join(' & ')}` : '');
   const kidTxt = names.map(k => `${k.name} (${k.sex === 'L' ? 'laki-laki' : 'perempuan'})`).join(' dan ');
   const imp = notable(mo) || (fa && notable(fa)) || popCount() < 25 ? 3 : bigWorld() && fast() ? 1 : 2;
-  log('lahir', `👶 ${founder ? 'Seperti kisah turun-temurun, sepasang bayi kembar laki-laki dan perempuan' : n > 1 ? 'Bayi kembar' : 'Seorang bayi'} lahir dari ${mo.name}${fa ? ' & ' + fa.name : ''}: ${kidTxt}.`, imp);
+  if (n > 1 && !founder) collect('r_kembar');
+  if (founder || !favNews([mo.id, fa ? fa.id : 0], `👶 ${kidTxt} lahir dari ${mo.name}${fa ? ' & ' + fa.name : ''}.`)) log('lahir', `👶 ${founder ? 'Seperti kisah turun-temurun, sepasang bayi kembar laki-laki dan perempuan' : n > 1 ? 'Bayi kembar' : 'Seorang bayi'} lahir dari ${mo.name}${fa ? ' & ' + fa.name : ''}: ${kidTxt}.`, imp);
   if (first('lahir', `Anak pertama di dunia lahir: ${names[0].name}`)) {}
   const med = Math.min(0.9, (has('obat_herbal') ? 0.25 : 0) + (has('pengobatan') ? 0.4 : 0) + (has('antibiotik') ? 0.2 : 0));
   if (S.rnd() < 0.014 * (1 - med) * (ageY(mo) > 38 ? 1.8 : 1)) die(mo, 'melahirkan', 'saat melahirkan');
@@ -884,7 +887,8 @@ function die(h, cause, detail) {
   if (!S.deathSeen) { S.deathSeen = true; milestone(`Kematian pertama: ${h.name} (${detail})`); updateAvailTechs(); }
   const ageTxt = age < 1 ? `${Math.max(1, Math.round(age * 12))} bulan` : `${Math.floor(age)} tahun`;
   const imp = notable(h) || popCount() < 25 ? 3 : bigWorld() && fast() ? 1 : 2;
-  log('mati', `🕯️ ${h.name} wafat pada usia ${ageTxt} — ${detail}.${h.gen === 1 ? ' Seluruh keturunannya berduka.' : ''}`, imp, h.gen === 1 || h.leader);
+  if (h.gen === 1 || !favNews([h.id], `🕯️ ${h.name} wafat pada usia ${ageTxt} — ${detail}.`, true)) log('mati', `🕯️ ${h.name} wafat pada usia ${ageTxt} — ${detail}.${h.gen === 1 ? ' Seluruh keturunannya berduka.' : ''}`, imp, h.gen === 1 || h.leader);
+  favHeir(h);
   if (h.name === 'Adam' || h.name === 'Hawa') if (h.gen === 1) milestone(`${h.name} wafat pada usia ${Math.floor(age)} tahun (${detail})`);
   // duka keluarga
   const fam = [h.partner, h.father, h.mother, ...h.kids].map(id => S.byId.get(id)).filter(x => x && x.alive);
@@ -960,6 +964,7 @@ function migrate(v) {
   const best = findSite();
   if (!best) return;
   const name = villageName(), nv = makeVillage(name, best.x, best.y);
+  for (const k in v.ch || {}) (nv.ch = nv.ch || {})[k] = v.ch[k] * 0.4; // anak desa mewarisi sebagian watak induknya
   const groups = [pioneer, ...hhs.filter(x => x !== pioneer && S.rnd() < 0.25).slice(0, 3)];
   let moved = 0;
   for (const hh of groups) {

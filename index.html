@@ -9,6 +9,7 @@
 <style>
 :root{--bg:#0f1512;--panel:#17201b;--panel2:#1e2a23;--line:#2c3b32;--text:#e8efe9;--mute:#9db3a4;--acc:#7fd18b;--acc2:#ffd36b;--warn:#ff8a6b;--blue:#8cc6ff;--pink:#ffb3d1}
 *{box-sizing:border-box}
+html{color-scheme:dark}
 html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button{font:inherit;color:inherit;cursor:pointer}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:10px 16px;background:linear-gradient(90deg,#14231a,#1b2a35);border-bottom:1px solid var(--line)}
@@ -136,6 +137,22 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
   #kuasaBtns button{flex-direction:column;gap:0;min-height:52px;font-size:11.5px}#kuasaBtns button small{line-height:1}
   #pilihan{position:fixed;bottom:8px;max-height:80vh}#pilihan .po{flex-direction:column}
 }
+/* tujuan */
+#tabs{display:flex;gap:4px;padding:3px;margin-bottom:10px;background:#0c120f;border:1px solid var(--line);border-radius:10px;position:sticky;top:-12px;z-index:3}
+#tabs button{flex:1;border:0;background:transparent;min-height:36px;border-radius:7px;font-weight:600}#tabs button.on{background:var(--panel2);color:var(--acc)}#tabDot{color:var(--acc2)}
+.gc{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;margin-bottom:6px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}.gc.utama{border-color:var(--acc2)}
+.gc>div{flex:1;min-width:0}.gc .gi{font-size:22px;line-height:1.2}.gc b,.gc small,.gc em{display:block}.gc small,.calon small{color:#cfdcd3;font-size:12.5px}.gc em{font-style:normal;font-size:11.5px;color:var(--mute)}
+.pg{display:block;height:6px;margin:5px 0 3px;border-radius:4px;background:#0d140f;overflow:hidden}.pg u{display:block;height:100%;background:var(--acc)}
+.mini{border:1px solid var(--line);background:transparent;border-radius:8px;min-width:38px;min-height:38px}
+.calon{display:block;width:100%;text-align:left;padding:9px 11px;margin-bottom:6px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}.calon:hover,.mini:hover{border-color:var(--acc2)}.calon small{display:block}
+#gFav .row{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:3px 0;color:var(--mute)}#gFav .row b{color:var(--text);font-weight:500}
+.redup{color:var(--mute);font-size:12.5px;margin:6px 0}.kanan{text-align:right}.duo{display:flex;gap:6px;margin:8px 0}.duo .btn{flex:1}.duo .btn:disabled{opacity:.45;cursor:default}
+.btn.ikut{width:100%;margin:6px 0}
+.le.t-favorit{color:var(--acc2)}.le.t-misi{color:#b9f0c2}
+#pilihan .tanda{display:flex;gap:6px;margin-top:4px;font-size:13px}#pilihan .tanda i{font-style:normal}#pilihan .tanda .baru{font-size:11px;padding:1px 7px;border-radius:99px;background:var(--acc2);color:#1a1405}
+.bh{display:flex;justify-content:space-between;align-items:center;gap:10px}.btabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 12px}.btabs .filt{min-height:34px}
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.bk{padding:10px;border:1px dashed var(--line);border-radius:10px;color:var(--mute)}.bk span{font-size:24px}.bk b,.bk small{display:block}.bk small{font-size:12px}.bk.ada{border-style:solid;border-color:var(--acc2);background:var(--panel2);color:var(--text)}
+@media (max-width:900px){.bgrid{grid-template-columns:repeat(2,1fr)}}
 /* panggung */
 #gl{position:absolute;inset:0;width:100%;height:100%;display:block}
 #gl[hidden]{display:none}
@@ -156,8 +173,9 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
 #putar button:hover{border-color:var(--acc)}
 #putar [data-k=KeyR]{grid-area:1/2}#putar [data-k=KeyQ]{grid-area:2/1}#kompas{grid-area:2/2}#putar [data-k=KeyE]{grid-area:2/3}#putar [data-k=KeyF]{grid-area:3/2}
 #jarum{display:inline-block}
-#next{position:absolute;z-index:2;left:10px;bottom:10px;width:215px;padding:8px 11px;border-radius:10px;background:rgba(10,16,12,.78);border:1px solid rgba(255,255,255,.12);font-size:12.5px;pointer-events:none}
-#next b{font-size:12px;color:var(--acc2)}
+#next{position:absolute;z-index:2;left:10px;bottom:10px;width:215px;padding:8px 11px;border-radius:10px;background:rgba(10,16,12,.78);border:1px solid rgba(255,255,255,.12);font-size:12.5px;cursor:pointer}
+#next:hover{border-color:var(--acc2)}
+#next b{font-size:12px;color:var(--acc2);display:flex;justify-content:space-between}#next b span{font-weight:400;color:var(--mute)}
 #next div{margin-top:5px}
 #next i{display:block;height:4px;border-radius:3px;background:rgba(255,255,255,.14);overflow:hidden;margin:2px 0}
 #next u{display:block;height:100%;background:var(--acc)}
@@ -212,6 +230,14 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
     <div id="kuasaBtns"></div>
   </section>
   <aside>
+    <div id="tabs" role="tablist"><button role="tab" data-t="dunia" class="on" aria-selected="true">🌍 Dunia</button><button role="tab" data-t="tujuan" aria-selected="false">🎯 Tujuan <span id="tabDot" hidden aria-label="ada kabar baru">●</span></button></div>
+    <div id="tabTujuan" hidden>
+      <div id="gLevel"></div>
+      <h3>Misi</h3><div id="gList"></div><div id="gDone"></div>
+      <h3>Keluarga favorit</h3><div id="gFav"></div>
+      <h3>Koleksi</h3><button class="calon" id="gBook"></button>
+    </div>
+    <div id="tabDunia">
     <h3>Dunia saat ini</h3>
     <div class="era" id="era">Zaman Batu Tua</div>
     <div class="stats" id="stats" style="margin-top:8px"></div>
@@ -229,13 +255,15 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
     <div class="animals" id="animals"></div>
     <h3>Detail (klik manusia/hewan/desa)</h3>
     <div id="insp">Klik seseorang di peta untuk melihat perasaan, pikiran, kebutuhan, dan keinginannya.</div>
+    </div>
   </aside>
 <section id="story">
   <div class="story-head">
     <b>📖 Kisah Dunia</b>
     <button class="filt on" data-f="all">Semua</button>
     <button class="filt" data-f="imp">Penting</button>
-    <button class="filt" data-f="pilih">Keputusanmu</button>
+    <button class="filt" data-f="pilih">Keputusan & Misi</button>
+    <button class="filt" data-f="fav">⭐ Keluarga</button>
     <button class="filt" data-f="life">Lahir · Nikah · Wafat</button>
     <button class="filt" data-f="temu">Penemuan & Alat</button>
     <button class="filt" data-f="pikir">Pikiran</button>
@@ -255,24 +283,27 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
     <h1>🌍 Dunia Awal</h1>
     <p>Sebuah dunia kecil berbentuk lingkaran baru saja tercipta — gunung, lembah, bukit, sungai, danau, hutan, padang rumput, hewan, angin, awan, dan musim. Di tepi danau, <b>Adam</b> dan <b>Hawa</b> membuka mata untuk pertama kalinya.</p>
     <p>Mereka punya perasaan, pikiran, kebutuhan, keinginan, dan kreativitas. Mereka akan mencari makan, membuat & memperbaiki alat, menemukan hal baru, jatuh cinta, punya anak — dan keturunannya akan melanjutkan kisah itu. Mereka juga bisa sakit, celaka, menua, dan wafat.</p>
-    <p>Kamu adalah <b>Penjaga Dunia</b>. Turunkan hujan, kirim ilham, sembuhkan yang sakit, dan ambil <b>keputusan sulit</b> yang akibatnya terasa sampai bertahun-tahun kemudian. Waktu melaju saat sepi dan melambat sendiri saat ada peristiwa. Duniamu tersimpan otomatis di perangkat ini.</p>
+    <p>Kamu adalah <b>Penjaga Dunia</b>. Turunkan hujan, kirim ilham, sembuhkan yang sakit, dan ambil <b>keputusan sulit</b> yang akibatnya terasa sampai bertahun-tahun kemudian. Waktu melaju saat sepi dan melambat sendiri saat ada peristiwa. Selesaikan <b>misi</b>, ikuti satu <b>keluarga</b> turun-temurun, dan isi <b>Buku Dunia</b>. Duniamu tersimpan otomatis di perangkat ini.</p>
     <div id="lanjut" hidden></div>
     <p style="color:var(--mute);font-size:12.5px">Tips: gulir/pinch untuk zoom, seret untuk geser, klik kanan + seret (atau putar dua jari) untuk mengubah arah dan sudut kamera, klik seseorang untuk membaca isi hatinya. Setiap dunia unik; nomor yang sama memberi peta yang sama, tetapi kisahnya bisa berbeda: <label>seed <input id="seedIn" type="number" min="0" max="2147483647" inputmode="numeric" style="width:130px;font:inherit;color:inherit;background:#0c120f;border:1px solid var(--line);border-radius:6px;padding:3px 7px"></label>.</p>
-    <div class="actions"><button class="btn primary" id="btnStart">▶ Mulai Simulasi</button><button class="btn" id="btnReseed">🎲 Dunia lain</button></div>
+    <div class="actions"><button class="btn primary" id="btnStart">▶ Mulai Simulasi</button><button class="btn" id="btnReseed">🎲 Dunia lain</button><button class="btn" id="btnBuku">📖 Buku Dunia</button></div>
   </div>
 </div>
 <div class="modal" id="pulangModal" hidden><div class="card" id="pulangCard" style="max-width:520px"></div></div>
+<div class="modal" id="bukuModal" role="dialog" aria-label="Buku Dunia" hidden><div class="card" id="bukuCard"></div></div>
 <div class="modal" id="endModal" hidden><div class="card" id="endCard"></div></div>
 
-<script src="js/data.js?v=10"></script>
-<script src="js/world.js?v=10"></script>
-<script src="js/sim.js?v=10"></script>
-<script src="js/penjaga.js?v=10"></script>
-<script src="js/atlas.js?v=10"></script>
-<script src="js/gl.js?v=10"></script>
-<script src="js/render.js?v=10"></script>
-<script src="js/ui-penjaga.js?v=10"></script>
-<script src="js/ui.js?v=10"></script>
+<script src="js/data.js?v=11"></script>
+<script src="js/world.js?v=11"></script>
+<script src="js/sim.js?v=11"></script>
+<script src="js/penjaga.js?v=11"></script>
+<script src="js/tujuan.js?v=11"></script>
+<script src="js/atlas.js?v=11"></script>
+<script src="js/gl.js?v=11"></script>
+<script src="js/render.js?v=11"></script>
+<script src="js/ui-penjaga.js?v=11"></script>
+<script src="js/ui-tujuan.js?v=11"></script>
+<script src="js/ui.js?v=11"></script>
 <!-- Amajing Portal: catat waktu main, rekor, koin. Hanya aktif di situs yang punya folder portal. -->
 <script>window.AMJ_GAME='dunia';if(location.protocol.indexOf('http')===0&&location.pathname.split('/').length>2)(function(d){var s=d.createElement('script');s.async=true;s.src='../5bip-xdq3-ghj1/sdk.js?h='+Math.floor(Date.now()/864e5);d.head.appendChild(s)})(document)</script>
 </body>

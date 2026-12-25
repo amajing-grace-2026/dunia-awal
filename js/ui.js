@@ -18,6 +18,7 @@ function showWorld() {
   buildTerrain();
   camReset(); dirReset(); DIR.seen = S.focus ? S.focus.n : 0;
   UI.selected = 0; UI.selAnimal = null; UI.selVillage = null;
+  NOTE.length = 0; TAB.count = null; if (S.fav && !S.fav.end) favRefresh(); setTab(TAB.on);
   $('log').innerHTML = ''; if (S.story.length) { S.logQueue = S.story.concat(S.logQueue); S.story = []; UI.old = true; }
   $('seedIn').value = seed;
   $('techT').textContent = TECHS.length;
@@ -73,6 +74,7 @@ document.querySelectorAll('.filt').forEach(b => b.onclick = () => {
 });
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!$('bukuModal').hidden) { if (e.code === 'Escape') closeBook(); return; }
   if (!$('startModal').hidden) { if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); ($('lanjut').hidden ? $('btnStart') : $('btnLanjut')).click(); } return; }
   if (!$('endModal').hidden) { if (e.code === 'Escape') $('endModal').hidden = true; return; }
   if (!$('pulangModal').hidden) return;
@@ -130,6 +132,9 @@ document.querySelectorAll('#putar [data-k]').forEach(b => {
   b.onclick = e => { if (e.detail === 0) turnCam(TURN[k][0] * 20, TURN[k][1] * 8); }; // dari keyboard
 });
 $('kompas').onclick = () => { cam.tyaw = Math.round(cam.tyaw / 360) * 360; cam.tpitch = PITCH0; cam.manual = false; };
+// panel tidak digambar ulang selagi jari/tetikus menekan, supaya klik tidak hilang
+window.addEventListener('pointerdown', () => { UI.down = true; }, true);
+for (const k of ['pointerup', 'pointercancel']) window.addEventListener(k, () => setTimeout(() => { UI.down = false; }, 60), true);
 document.addEventListener('keyup', e => HOLD.delete(e.code));
 window.addEventListener('blur', () => HOLD.clear());
 function holdStep(dt) {
@@ -156,7 +161,7 @@ function pickAt(e) {
 // ===== log kisah =====
 const FILT = {
   all: () => true, imp: e => e.imp >= 3 && e.type !== 'statistik', life: e => ['lahir', 'mati', 'nikah'].includes(e.type),
-  temu: e => ['temu', 'alat', 'era', 'bangun', 'riset'].includes(e.type), pikir: e => e.type === 'pikir', alam: e => ['alam', 'desa', 'statistik', 'era', 'jelajah', 'ternak'].includes(e.type), pilih: e => e.type === 'pilihan',
+  temu: e => ['temu', 'alat', 'era', 'bangun', 'riset'].includes(e.type), pikir: e => e.type === 'pikir', alam: e => ['alam', 'desa', 'statistik', 'era', 'jelajah', 'ternak'].includes(e.type), pilih: e => e.type === 'pilihan' || e.type === 'misi', fav: e => e.type === 'favorit',
 };
 function stampTxt(e) { return `Th ${e.y} · H${e.doy + 1}`; }
 function flushLog() {
@@ -230,7 +235,7 @@ function nameLink(id) { const h = S.byId.get(id); return h ? `<span class="lnk" 
 $('insp').addEventListener('click', e => { const l = e.target.closest('.lnk'); if (!l) return; const h = S.byId.get(+l.dataset.id); if (h) { UI.selected = h.id; if (h.alive) cam.follow = h.id; updateInspector(); } });
 
 // gulir panel (bukan halaman) ke kartu detail
-function showInsp() { const a = document.querySelector("aside"), i = $("insp"); a.scrollTop += i.getBoundingClientRect().top - a.getBoundingClientRect().top - 34; }
+function showInsp() { setTab('dunia'); const a = document.querySelector("aside"), i = $("insp"); a.scrollTop += i.getBoundingClientRect().top - a.getBoundingClientRect().top - 34; }
 function updateInspector() {
   const el = $('insp');
   if (UI.selAnimal) {
@@ -243,7 +248,7 @@ function updateInspector() {
     const v = UI.selVillage, hhs = [...S.households.values()].filter(h => h.vil === v.id);
     const food = hhs.reduce((s, h) => s + h.food, 0), ld = S.byId.get(v.leader);
     const herd = Object.entries(v.herd).filter(([, n]) => n > 0).map(([k, n]) => `${DOMESTIC[k]} ${n}`).join(' ') || '—';
-    el.innerHTML = `<div class="nm">🏘️ ${v.name}</div><div class="row">Didirikan <b>tahun ${yearOf(v.founded)}</b></div><div class="row">Penduduk <b>${v.pop}</b></div><div class="row">Keluarga <b>${hhs.length}</b></div><div class="row">Pemimpin <b>${ld ? nameLink(ld.id) : '—'}</b></div><div class="row">Cadangan makanan <b>${Math.round(food)} porsi</b></div><div class="row">Ladang <b>${v.fieldSpots.length} petak</b></div><div class="row">Ternak <b>${herd}</b></div>Ketersediaan buah liar${bar(v.forage)}Hewan buruan${bar(v.game, '#e0a85a')}Ikan${bar(v.fish, '#6bb7e0')}${v.epidemic ? '<div class="row" style="color:var(--warn)">☣️ Sedang dilanda wabah</div>' : ''}`;
+    el.innerHTML = `<div class="nm">🏘️ ${v.name}</div>${v.watak ? `<div class="row">Watak <b>${WATAK[v.watak].icon} ${WATAK[v.watak].name}</b></div><div class="thought">${WATAK[v.watak].desc}</div>` : '<div class="row">Watak <b>belum terbentuk</b></div>'}<div class="row">Didirikan <b>tahun ${yearOf(v.founded)}</b></div><div class="row">Penduduk <b>${v.pop}</b></div><div class="row">Keluarga <b>${hhs.length}</b></div><div class="row">Pemimpin <b>${ld ? nameLink(ld.id) : '—'}</b></div><div class="row">Cadangan makanan <b>${Math.round(food)} porsi</b></div><div class="row">Ladang <b>${v.fieldSpots.length} petak</b></div><div class="row">Ternak <b>${herd}</b></div>Ketersediaan buah liar${bar(v.forage)}Hewan buruan${bar(v.game, '#e0a85a')}Ikan${bar(v.fish, '#6bb7e0')}${v.epidemic ? '<div class="row" style="color:var(--warn)">☣️ Sedang dilanda wabah</div>' : ''}`;
     return;
   }
   const h = S.byId.get(UI.selected);
@@ -258,6 +263,7 @@ function updateInspector() {
   const kidsAlive = h.kids.filter(id => S.byId.get(id)?.alive).length;
   el.innerHTML = `
     <div class="nm">${h.sex === 'L' ? '👨' : '👩'} ${h.name} ${h.leader ? '👑' : ''}${h.alive ? '' : ' †'}</div>
+    ${S.favIds && S.favIds.has(h.id) ? '<div class="row" style="color:var(--acc2)">⭐ Anggota keluarga favoritmu</div>' : h.alive ? `<button class="btn ikut" data-ikut="${h.id}">⭐ Ikuti keluarganya</button>` : ''}
     <div class="row">${h.alive ? 'Usia' : 'Wafat usia'} <b>${ageTxt}${h.alive ? '' : ' — ' + h.causeText}</b></div>
     <div class="row">Generasi <b>ke-${h.gen}</b></div>
     <div class="row">Orang tua <b>${h.father ? nameLink(h.father) + ' & ' + nameLink(h.mother) : 'Diciptakan langsung'}</b></div>
@@ -331,11 +337,10 @@ function bannerStep(dt) {
 // ===== "Berikutnya": alasan untuk terus menonton =====
 function updateNext() {
   const rs = Object.entries(S.research || {}).filter(([id]) => !S.tech.has(id)).map(([id, r]) => [TECH[id], r.p / techCost(TECH[id]) / r.need]).sort((a, b) => b[1] - a[1])[0];
-  const p = popCount(), goal = [10, 50, 100, 250, 500, 1000].find(m => m > p), rows = [];
-  if (rs) rows.push([`${rs[0].icon} ${rs[0].name}`, Math.min(0.99, rs[1]), rs[1] > 0.75 ? 'hampir ditemukan!' : 'sedang dicoba-coba']);
-  if (goal && p > 0) rows.push([`👪 ${goal} jiwa`, p / goal, `kini ${p}`]);
-  const e = ERAS.find(x => x.need.length && ERAS.indexOf(x) > ERAS.indexOf(currentEra())); if (e) rows.push([`🏛️ ${e.name}`, e.need.filter(has).length / e.need.length, `butuh ${e.need.filter(n => !has(n)).map(n => TECH[n].name).join(', ')}`]);
-  setH('next', '<b>Berikutnya</b>' + rows.map(([a, f, c]) => `<div><span>${a}</span><i><u style="width:${Math.round(f * 100)}%"></u></i><small>${c}</small></div>`).join(''));
+  const rows = [];
+  for (const o of S.goals.act.slice(0, 3)) { const w = goalView(o); rows.push([`${w.icon} ${w.name}`, w.f, w.left === undefined ? w.desc : `${Math.round(w.f * 100)}% · sisa ${Math.ceil(w.left)} th`]); }
+  if (rs && rs[0].idx !== undefined) rows.push([`${rs[0].icon} ${rs[0].name}`, Math.min(0.99, rs[1]), rs[1] > 0.75 ? 'hampir ditemukan!' : 'sedang dicoba-coba']);
+  setH('next', '<b>🎯 Misi <span>lihat semua ›</span></b>' + rows.map(([a, f, c]) => `<div><span>${a}</span><i><u style="width:${Math.round(f * 100)}%"></u></i><small>${c}</small></div>`).join(''));
 }
 
 // ===== loop =====
@@ -345,7 +350,7 @@ function frame(t) {
   if (cv.width < 10) resize();
   dirStep(dt); holdStep(dt); bannerStep(dt);
   renderFrame(cv, g, S.paused ? dt * 0.3 : dt);
-  flushLog(); guardUI(dt);
+  flushLog(); guardUI(dt); goalUI(dt);
   const left = S.unlimited ? S.real : Math.max(0, MAX_REAL_SECONDS - S.real);
   $('timer').textContent = `${S.unlimited ? '∞ ' : ''}${String(Math.floor(left / 60)).padStart(2, '0')}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
   $('timer').classList.toggle('low', !S.unlimited && left < 60);
@@ -353,8 +358,8 @@ function frame(t) {
   $('clk').textContent = `Tahun ${yearOf(S.day)} · Hari ${(S.day % YEAR_DAYS) + 1}`;
   $('clk2').textContent = `${se.icon} ${se.name}${S.paused && !S.over ? ' · dijeda' : ''}`;
   $('lagChip').hidden = !S.lag;
-  UI.sideT -= dt; if (UI.sideT <= 0) { updateSide(); updateNext(); UI.sideT = 0.5; }
-  UI.inspT -= dt; if (UI.inspT <= 0) { updateInspector(); UI.inspT = 0.4; }
+  UI.sideT -= dt; if (UI.sideT <= 0 && !UI.down) { updateSide(); updateNext(); UI.sideT = 0.5; }
+  UI.inspT -= dt; if (UI.inspT <= 0 && !UI.down) { updateInspector(); UI.inspT = 0.4; }
   UI.cpu = (UI.cpu || 0) * 0.95 + (performance.now() - c0) * 0.05; glTune(raf, UI.cpu);
   requestAnimationFrame(frame);
 }
@@ -431,6 +436,8 @@ function showSummary(reason) {
     <p>${Object.entries(S.research || {}).filter(([id]) => !S.tech.has(id)).map(([id, r]) => [TECH[id], Math.min(99, Math.round(r.p / techCost(TECH[id]) / r.need * 100))]).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([t, p]) => `${t.icon} ${t.name} (${p}%)`).join(' · ') || '—'}</p>
     <h2>Pekerjaan penduduk (akhir simulasi)</h2>
     <p>${Object.entries(S.jobCount || {}).sort((a, b) => b[1] - a[1]).map(([id, n]) => `${JOB[id].icon} ${JOB[id].name}: <b>${n}</b>`).join(' · ') || '—'}</p>
+    <h2>Perjalananmu sebagai Penjaga</h2>
+    <p>🎯 ${S.goals.done.length} misi selesai · 🌟 ${S.goals.stars} bintang (tingkat ${guardLevel() + 1}) · 📖 Buku Dunia ${bookCount().join('/')}${S.fav ? `<br>⭐ Keluarga favorit: ${S.fav.line.map(x => x.name).join(' → ')}` : ''}</p>
     ${S.guard.hist.length ? `<h2>Jejak keputusanmu</h2>${jejakHTML(S.guard.hist)}` : ''}
     <h2>Garis waktu peristiwa penting</h2>
     <ul class="tl">${st.milestones.filter(m => !m.text.includes('ditemukan oleh')).map(m => `<li><time>Th ${yearOf(m.day)}</time>${m.text}</li>`).join('')}</ul>

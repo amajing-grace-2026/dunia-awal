@@ -47,7 +47,7 @@ async function continueWorld(s) {
       const t = performance.now(); while (performance.now() - t < 30 && i < N && !S.over) { dailyTick(); i++; }
       S.simTime = S.day * DAY + 1; btn.textContent = `Dunia berputar… ${Math.round(i / N * 100)}%`; await new Promise(r => setTimeout(r, 0));
     }
-    S.paused = true; S.fx.length = 0; S.logQueue.length = 0; S.guard.energy = 100; S.floraDirty = true;
+    S.paused = true; S.fx.length = 0; S.logQueue.length = 0; NOTE.length = 0; S.guard.energy = 100; S.floraDirty = true;
     for (const h of S.alive) { const hh = S.households.get(h.hh); if (hh) { h.x = hh.x; h.y = hh.y + 7; } }
     if (S.over) return;
   }
@@ -94,7 +94,7 @@ function guardUI(dt) {
     shown = c; box.hidden = !c;
     if (c) {
       pickPower(null); const d = CHOICE[c.id], q = d.q(c.c, S.villages[c.c.vil]);
-      box.innerHTML = `<b class="pj"></b><p></p><div class="po">${d.o.map((o, i) => `<button data-i="${i}"><b>${o[0]}</b><small>${o[1]}</small></button>`).join('')}</div><i><u></u></i><small class="pw">Waktu berhenti sejenak. Bila kamu diam, warga memutuskan sendiri.</small>`;
+      box.innerHTML = `<b class="pj"></b><p></p><div class="po">${d.o.map((o, i) => `<button data-i="${i}"><b>${o[0]}</b><small>${o[1]}</small><span class="tanda">${(w => w ? `<i title="Membentuk watak: ${w.name}">${w.icon}</i>` : '')(WATAK[(CH_OPT[c.id] || [])[i]])}${BOOK.has['p_' + c.id + i] ? '' : '<i class="baru">baru</i>'}</span></button>`).join('')}</div><i><u></u></i><small class="pw">Waktu berhenti sejenak. Bila kamu diam, warga memutuskan sendiri.</small>`;
       box.querySelector('.pj').textContent = q[0]; box.querySelector('p').textContent = q[1];
     }
   }
