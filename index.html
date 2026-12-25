@@ -162,6 +162,7 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
 .btn:disabled{opacity:.45;cursor:default}
 .ov.tr{flex-wrap:wrap-reverse;max-height:calc(100% - 145px)}
 .ov .chip.aktif{border-color:var(--acc2)}
+#lihat{min-height:40px;border-color:var(--acc2);text-align:left}
 #btnDir.aktif{background:var(--acc2);color:#1a1405;border-color:var(--acc2)}
 #dirCap{max-width:min(320px,60vw)}
 #banner{position:absolute;z-index:3;left:50%;top:14px;display:flex;align-items:center;gap:12px;max-width:calc(100% - 150px);padding:10px 20px 10px 14px;border-radius:14px;background:rgba(12,18,14,.88);border:1px solid var(--acc2);opacity:0;transform:translate(-50%,-18px);transition:opacity .35s,transform .45s cubic-bezier(.2,1.3,.4,1);pointer-events:none}
@@ -193,6 +194,8 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
   .clock{min-width:0;margin-left:auto;text-align:right}.clock b{font-size:14px}
   .speeds{flex-wrap:nowrap;overflow-x:auto;width:100%;scrollbar-width:none}.speeds::-webkit-scrollbar{display:none}.speeds button{flex:0 0 auto;min-height:40px}
   .ctrl{width:100%;font-size:13px}.ctrl .btn{white-space:nowrap;padding:8px 9px;min-height:38px;flex:1 0 auto}.timer{font-size:14px;padding:7px 8px;white-space:nowrap}
+  .ov.tr .chip{min-width:42px;min-height:40px}
+  .story-head{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.story-head::-webkit-scrollbar{display:none}.story-head>*{flex:0 0 auto}.filt{min-height:40px;padding:3px 13px}
   .card{padding:18px 16px}.card h1{font-size:21px}
 }
 </style>
@@ -218,6 +221,7 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
     <div class="ov tl">
       <div class="chip" id="wx">☀️ cerah · 14°C</div>
       <div class="chip" id="dirCap" hidden></div>
+      <button class="chip" id="lihat" hidden></button>
       <div class="chip" id="saveChip" hidden></div>
       <div class="chip" id="lagChip" hidden><span class="lag">⚠ Perangkat kewalahan — waktu sedikit melambat</span></div>
     </div>
@@ -309,19 +313,19 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
 <div class="modal" id="endModal" hidden><div class="card" id="endCard"></div></div>
 <div class="modal" id="kartuModal" role="dialog" aria-label="Kartu dunia" hidden><div class="card" style="max-width:520px"><div class="bh"><h1>📸 Kartu duniamu</h1><button class="btn" id="kartuX">✕ Tutup</button></div><img id="kartuImg" alt="Gambar duniamu beserta tahun, penduduk, dan penemuannya"><div class="actions"><button class="btn primary" id="kartuBagi" hidden>📤 Bagikan</button><button class="btn" id="kartuUnduh">⬇️ Unduh gambar</button></div></div></div>
 
-<script src="js/data.js?v=12"></script>
-<script src="js/world.js?v=12"></script>
-<script src="js/sim.js?v=12"></script>
-<script src="js/penjaga.js?v=12"></script>
-<script src="js/tujuan.js?v=12"></script>
-<script src="js/atlas.js?v=12"></script>
-<script src="js/gl.js?v=12"></script>
-<script src="js/render.js?v=12"></script>
-<script src="js/ui-penjaga.js?v=12"></script>
-<script src="js/ui-tujuan.js?v=12"></script>
-<script src="js/suara.js?v=12"></script>
-<script src="js/kartu.js?v=12"></script>
-<script src="js/ui.js?v=12"></script>
+<script src="js/data.js?v=13"></script>
+<script src="js/world.js?v=13"></script>
+<script src="js/sim.js?v=13"></script>
+<script src="js/penjaga.js?v=13"></script>
+<script src="js/tujuan.js?v=13"></script>
+<script src="js/atlas.js?v=13"></script>
+<script src="js/gl.js?v=13"></script>
+<script src="js/render.js?v=13"></script>
+<script src="js/ui-penjaga.js?v=13"></script>
+<script src="js/ui-tujuan.js?v=13"></script>
+<script src="js/suara.js?v=13"></script>
+<script src="js/kartu.js?v=13"></script>
+<script src="js/ui.js?v=13"></script>
 <!-- Amajing Portal: catat waktu main, rekor, koin. Hanya aktif di situs yang punya folder portal. -->
 <script>window.AMJ_GAME='dunia';if(location.protocol.indexOf('http')===0&&location.pathname.split('/').length>2)(function(d){var s=d.createElement('script');s.async=true;s.src='../5bip-xdq3-ghj1/sdk.js?h='+Math.floor(Date.now()/864e5);d.head.appendChild(s)})(document)</script>
 </body>

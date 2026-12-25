@@ -51,8 +51,8 @@ function soundUI(dt) { // tiap bingkai
   if (SND.t <= 0) {
     SND.t = 0.25; const night = GLR.ok ? GLR.night || 0 : 0, dingin = seasonIdx() === 3;
     set(SND.out.gain, !SND.on ? 0 : live ? 0.85 : 0.3, 0.3);
-    set(SND.wind.v.gain, 0.03 + Math.min(18, w.windS) * 0.006); set(SND.wind.fl.frequency, 240 + w.windS * 28);
-    set(SND.rain.v.gain, w.type === 'badai' ? 0.06 : w.type === 'hujan' ? 0.03 : 0);
+    set(SND.wind.v.gain, 0.035 + Math.min(18, w.windS) * 0.0025); set(SND.wind.fl.frequency, 240 + w.windS * 28);
+    set(SND.rain.v.gain, w.type === 'badai' ? 0.032 : w.type === 'hujan' ? 0.02 : 0);
     set(SND.night.gain, night > 0.5 && !dingin && !w.type.includes('salju') ? 0.006 : 0);
     SND.siang = night < 0.4 && !dingin && (w.type === 'cerah' || w.type === 'berawan');
   }

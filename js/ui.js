@@ -238,7 +238,13 @@ function nameLink(id) { const h = S.byId.get(id); return h ? `<span class="lnk" 
 $('insp').addEventListener('click', e => { const l = e.target.closest('.lnk'); if (!l) return; const h = S.byId.get(+l.dataset.id); if (h) { UI.selected = h.id; if (h.alive) cam.follow = h.id; updateInspector(); } });
 
 // gulir panel (bukan halaman) ke kartu detail
-function showInsp() { setTab('dunia'); const a = document.querySelector("aside"), i = $("insp"); a.scrollTop += i.getBoundingClientRect().top - a.getBoundingClientRect().top - 34; }
+function showInsp() { setTab('dunia'); lihatT = innerWidth <= 900 ? 6 : 0; const a = document.querySelector("aside"), i = $("insp"); a.scrollTop += i.getBoundingClientRect().top - a.getBoundingClientRect().top - 34; }
+let lihatT = 0; // HP: panel detail ada di bawah peta, jadi beri tombol menuju ke sana
+function lihatStep(dt) {
+  if (lihatT > 0) lihatT -= dt; const b = $('lihat'), on = lihatT > 0; if (on) { const h = S.byId.get(UI.selected), t = UI.selVillage ? '🏘️ ' + UI.selVillage.name : UI.selAnimal ? SPEC[UI.selAnimal.sp].emoji + ' ' + SPEC[UI.selAnimal.sp].name : h ? (h.sex === 'L' ? '👨 ' : '👩 ') + h.name : ''; const x = t + ' · lihat detail ↓'; if (b.textContent !== x) b.textContent = x; }
+  if (b.hidden === on) b.hidden = !on;
+}
+$('lihat').onclick = () => { lihatT = 0; $('insp').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
 function updateInspector() {
   const el = $('insp');
   if (UI.selAnimal) {
@@ -353,7 +359,7 @@ function frame(t) {
   if (cv.width < 10) resize();
   dirStep(dt); holdStep(dt); bannerStep(dt);
   renderFrame(cv, g, S.paused ? dt * 0.3 : dt);
-  flushLog(); guardUI(dt); goalUI(dt); soundUI(dt);
+  flushLog(); guardUI(dt); goalUI(dt); soundUI(dt); lihatStep(dt);
   const left = S.unlimited ? S.real : Math.max(0, MAX_REAL_SECONDS - S.real);
   $('timer').textContent = `${S.unlimited ? '∞ ' : ''}${String(Math.floor(left / 60)).padStart(2, '0')}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
   $('timer').classList.toggle('low', !S.unlimited && left < 60);
