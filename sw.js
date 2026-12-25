@@ -1,8 +1,8 @@
 // Service worker Dunia Awal — jaringan dulu, simpanan dipakai saat offline.
 // Naikkan CACHE setiap rilis, bersama ?v= di index.html.
-const CACHE = 'dunia-awal-v14';
+const CACHE = 'dunia-awal-v15';
 const JS = ['data', 'world', 'sim', 'penjaga', 'tujuan', 'atlas', 'gl', 'render', 'ui-penjaga', 'ui-tujuan', 'suara', 'kartu', 'ui'];
-const CORE = ['./', './manifest.webmanifest', './brand/logo-kecil-gelap.svg', './brand/ikon-192.png', './brand/ikon-512.png', ...JS.map(f => `./js/${f}.js?v=14`)];
+const CORE = ['./', './manifest.webmanifest', './brand/logo-kecil-gelap.svg', './brand/ikon-192.png', './brand/ikon-512.png', ...JS.map(f => `./js/${f}.js?v=15`)];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

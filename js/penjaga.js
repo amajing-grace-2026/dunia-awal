@@ -302,9 +302,27 @@ function answer(i, auto) {
 function choiceWait(dt) { S.choice.left -= dt; if (S.choice.left <= 0) answer((S.rnd() * CHOICE[S.choice.id].o.length) | 0, true); }
 
 // ===== simpanan =====
-const SKIP = ['world', 'rnd', 'availTechs', 'availByTask', 'fx', 'logQueue', 'floraDirty', 'choice'];
-function packWorld() { const o = { ...S }; for (const k of SKIP) delete o[k]; return o; }
+const SKIP = ['world', 'rnd', 'availTechs', 'availByTask', 'fx', 'logQueue', 'floraDirty', 'choice', 'byId'];
+// Orang yang sudah lama wafat tak berubah lagi: disimpan sebagai arsip teks yang dibuat sekali saja,
+// supaya simpan otomatis tetap ringan di dunia berumur ribuan tahun.
+const ARSIP = new WeakMap(), LAMA = 2 * YEAR_DAYS;
+// keadaan yang hanya berarti saat masih hidup; diisi nilai netral lagi ketika arsip dibuka
+const NETRAL = () => ({ alive: false, tx: 0, ty: 0, task: 'main', taskDay: -1, hunger: 0, energy: 1, health: 0, happy: 0.5, grief: 0, griefFor: '', fear: 0, fearFor: '', lonely: 0, love: 0,
+  skills: {}, preg: null, lastBirth: -9999, sick: null, injured: 0, thought: '', want: '', leader: false });
+const BUANG = new Set(Object.keys(NETRAL()));
+const bulat = (k, v) => BUANG.has(k) ? undefined : typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 100) / 100 : v;
+function arsip(h) { let t = ARSIP.get(h); if (!t) ARSIP.set(h, t = JSON.stringify(h, bulat)); return t; }
+function packWorld() {
+  const o = { ...S }, sisa = [], teks = []; for (const k of SKIP) delete o[k];
+  for (const h of S.humans) if (!h.alive && S.day - h.died > LAMA) teks.push(arsip(h)); else sisa.push(h);
+  o.humans = sisa; o.wafat = '[' + teks.join() + ']'; return o;
+}
+function bukaArsip(o) {
+  const { wafat, ...d } = o; if (wafat) d.humans = JSON.parse(wafat).map(h => ({ ...NETRAL(), ...h })).concat(o.humans).sort((a, b) => a.id - b.id);
+  d.byId = new Map(d.humans.map(h => [h.id, h])); return d;
+}
 function unpackWorld(o) {
+  o = bukaArsip(o);
   initSim(o.seed); const base = S;
   S = { ...base, ...o, rnd: mulberry32((Math.random() * 2 ** 31) | 0), fx: [], logQueue: [], floraDirty: true, over: false, endReason: '', paused: true, lag: false, choice: null };
   S.guard.next = Math.max(S.guard.next, S.real + 15); S.pT = Math.min(S.pT, S.real);
