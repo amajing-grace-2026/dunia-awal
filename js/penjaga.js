@@ -89,7 +89,11 @@ function moveVillage(v) {
   nv.herd = v.herd; v.herd = { kambing: 0, sapi: 0, ayam: 0, kuda: 0 };
   for (const hh of homes(v)) { hh.vil = nv.id; const p = homeSpot(nv); hh.x = p.x; hh.y = p.y; hh.shelter = Math.max(0, hh.shelter - 1); hh.build = 0.5; }
   for (const h of folk(v)) { h.vil = nv.id; nv.pop++; }
-  nv.ch = v.ch; nv.watak = v.watak; nv.watakAt = v.watakAt; nv.leader = v.leader; v.leader = 0; v.pop = 0; v.alive = false; nv.epidemic = v.epidemic;
+  // pengaruh, akibat tertunda, dan misi ikut pindah bersama warganya
+  for (const o of S.mods) if (o.vil === v.id) o.vil = nv.id;
+  for (const o of S.later) for (const k of ['vil', 'w', 'nv']) if (o.c[k] === v.id) o.c[k] = nv.id;
+  for (const o of S.goals.act) if (o.c && o.c.vil === v.id) o.c.vil = nv.id;
+  nv.ch = v.ch; nv.watak = v.watak; nv.watakAt = v.watakAt; nv.leader = v.leader; v.leader = 0; v.pop = 0; v.alive = false; nv.epidemic = v.epidemic; modsApply();
   S.floraDirty = true;
   return nv;
 }
@@ -198,18 +202,63 @@ const CHOICES = [
     q: (c, v) => ['⚔️ Dua desa berselisih', `${v.name} dan ${S.villages[c.w].name} memperebutkan sungai yang sama. Tombak mulai diasah.`],
     o: [['Damaikan lewat pernikahan', 'Dua keluarga menjadi satu', (c, v) => { const w = S.villages[c.w], f = grown(v, h => !h.partner && h.sex === 'P' && ageY(h) < 45)[0] || grown(w, h => !h.partner && h.sex === 'P' && ageY(h) < 45)[0]; const m = f && [...grown(v), ...grown(w)].find(h => !h.partner && h.sex === 'L' && h.vil !== f.vil && ageY(h) >= 18 && related(f, h) < 2); for (const x of [v, w]) addMod(x, 'ribut', 0.3, 15); if (m) { marry(m, f); return `${m.name} dan ${f.name} menikah di tepi sungai, disaksikan kedua desa.`; } return 'Tak ada pasangan yang cocok, tetapi kedua desa sepakat bertukar hadiah setiap tahun.'; }],
       ['Bagi sungai dengan batas', 'Adil, semua sedikit rugi', (c, v) => { for (const x of [v, S.villages[c.w]]) { addMod(x, 'pangan', 0.92, 4); addMod(x, 'ribut', 0.6, 10); } return 'Batu besar ditanam sebagai batas. Tak ada yang puas, tak ada yang berperang.'; }],
-      ['Biarkan yang kuat menang', 'Satu desa kaya, darah tertumpah', (c, v) => { const w = S.villages[c.w], win = folk(v).length >= folk(w).length ? v : w, los = win === v ? w : v; let n = 0; for (const x of [win, los]) for (const h of grown(x, y => y.sex === 'L').slice(0, 12)) if (S.rnd() < (x === win ? 0.08 : 0.18)) { die(h, 'tikai', 'gugur dalam perang memperebutkan sungai'); n++; } mulFood(los, 0.4); giveFood(win, 10); cheer(los, -0.4); addMod(win, 'pangan', 1.2, 6); later(9, 'balas', { ...c, vil: win.id, w: los.id }); first('perang', `Perang pertama: ${v.name} melawan ${w.name}`); return `${win.name} menguasai sungai. ${n ? n + ' orang tak pernah pulang' : 'Untungnya semua pulang hidup-hidup'}.`; }]] },
+      ['Biarkan yang kuat menang', 'Satu desa kaya, darah tertumpah', (c, v) => { const w = S.villages[c.w], win = folk(v).length >= folk(w).length ? v : w, los = win === v ? w : v; let n = 0; for (const x of [win, los]) for (const h of grown(x, y => y.sex === 'L').slice(0, 12)) if (S.rnd() < (x === win ? 0.08 : 0.18)) { die(h, 'tikai', 'gugur dalam perang memperebutkan sungai'); if (!h.alive) n++; } mulFood(los, 0.4); giveFood(win, 10); cheer(los, -0.4); addMod(win, 'pangan', 1.2, 6); later(9, 'balas', { ...c, vil: win.id, w: los.id }); first('perang', `Perang pertama: ${v.name} melawan ${w.name}`); return `${win.name} menguasai sungai. ${n ? n + ' orang tak pernah pulang' : 'Untungnya semua pulang hidup-hidup'}.`; }]] },
   { id: 'asap', w: 5, on() { const v = anyV(15); return v && has('mesin_uap') ? { vil: v.id } : null; },
     q: (c, v) => ['🏭 Asap di langit', `Cerobong di ${v.name} tak pernah padam. Barang melimpah, tetapi anak-anak mulai batuk.`],
     o: [['Terus bekerja', 'Kemajuan cepat, udara kotor', (c, v) => { addMod(null, 'ilmu', 1.3, 15); addMod(v, 'sakit', 1.6, 15); return 'Mesin menderu siang malam. Kota semakin kaya dan kelabu.'; }],
       ['Batasi jam mesin', 'Lebih sehat, lebih lambat', (c, v) => { addMod(null, 'ilmu', 0.92, 6); addMod(v, 'sakit', 0.7, 20); cheer(v, 0.2); return 'Setiap sore mesin berhenti dan langit kembali biru.'; }],
       ['Cari sumber tenaga lain', 'Mahal, tetapi membuka jalan baru', (c, v) => { mulFood(v, 0.6); const t = pushTech(0.35); return `Bengkel-bengkel berlomba mencari cara baru${t ? `, dan ${t.icon} ${t.name} terasa makin dekat` : ''}.`; }]] },
+  { id: 'mataair', w: 3, on() { const v = anyV(8); return v ? { vil: v.id } : null; },
+    q: (c, v) => ['💧 Mata air baru', `Di balik batu dekat ${v.name}, air jernih menyembur dari tanah. Semua keluarga ingin memilikinya.`],
+    o: [['Milik bersama', 'Rukun, tak ada yang berebut', (c, v) => { addMod(v, 'ribut', 0.5, 10); addMod(v, 'sakit', 0.85, 8); cheer(v, 0.12); return `Setiap pagi warga ${v.name} bertemu di mata air dan saling bertukar kabar.`; }],
+      ['Alirkan ke ladang', 'Panen naik, mata air bisa mengering', (c, v) => { addMod(v, 'pangan', 1.22, 6); later(6, 'kering', c); return 'Parit digali siang malam. Tanah di sekitarnya menghijau.'; }],
+      ['Pelajari alirannya', 'Pengetahuan, bukan hasil cepat', (c, v) => { const t = pushTech(0.25); return `Anak-anak muda mengikuti air sampai ke sumbernya${t ? ` dan pulang dengan gagasan tentang ${t.name.toLowerCase()}` : ''}.`; }]] },
+  { id: 'cinta', w: 4, on() { const a = pasangan(); return a ? { vil: a[0].vil, a: a[0].id, b: a[1].id } : null; },
+    q: (c, v) => ['💌 Cinta yang ditentang', `${P(c.a).name} dan ${P(c.b).name} saling mencintai, tetapi kedua keluarga menolak. Mereka datang memohon di ${v.name}.`],
+    o: [['Restui mereka', 'Bahagia, keluarga bisa berselisih', (c, v) => { marry(P(c.b), P(c.a)); cheer(v, 0.1); addMod(v, 'ribut', 1.25, 2); return `${P(c.a).name} dan ${P(c.b).name} menikah di bawah pohon tertua. Sebagian kursi kosong.`; }],
+      ['Minta mereka menunggu', 'Waktu akan menguji', (c, v) => { for (const i of [c.a, c.b]) P(i).happy = 0.45; later(2, 'tunggu', c); return 'Keduanya berjanji tetap setia, sejauh apa pun jalannya.'; }]] },
+  { id: 'lomba', w: 3, on() { const v = anyV(12); return v ? { vil: v.id } : null; },
+    q: (c, v) => ['🥁 Hari perayaan', `${v.name} ingin punya hari besar sendiri. Perayaan seperti apa yang akan dikenang?`],
+    o: [['Lomba berburu', 'Daging melimpah, ada yang bisa celaka', (c, v) => { giveFood(v, 8); v.game = Math.max(0.1, v.game - 0.3); const j = top1(grown(v), x => x.traits.bra + S.rnd() * 0.5); if (j) { j.respect += 6; if (S.rnd() < 0.3) hurt(j, 'diseruduk babi hutan saat lomba'); } return j ? `${j.name} menjadi juara dan namanya diteriakkan semalaman.` : 'Semua pulang membawa hasil buruan.'; }],
+      ['Lomba lagu', 'Tawa, tarian, dan mungkin cinta', (c, v) => { cheer(v, 0.3); S.stats.arts += 3; S.stats.songs++; addMod(v, 'bayi', 1.3, 1); return `Lagu dari malam itu masih dinyanyikan anak-anak ${v.name}.`; }],
+      ['Malam bercerita', 'Ingatan lama jadi ilmu', (c, v) => { S.stats.stories += 2; addMod(null, 'ilmu', 1.15, 4); cheer(v, 0.1); return 'Para tetua menuturkan semua yang pernah mereka coba, juga yang gagal.'; }]] },
+  { id: 'wasiat', w: 4, on() { const a = S.alive.filter(x => ageY(x) >= 60); if (!a.length) return null; const x = top1(a, y => y.respect + ageY(y) * 0.1); return { vil: x.vil, a: x.id }; },
+    q: (c, v) => ['🕯️ Pesan terakhir', `${P(c.a).name} (${Math.floor(ageY(P(c.a)))} tahun) merasa waktunya hampir tiba dan memanggil seluruh ${v.name}.`],
+    o: [['Dengarkan ilmunya', 'Pengalaman seumur hidup diwariskan', (c, v) => { const t = pushTech(0.2); for (const x of folk(v)) if (ageY(x) > 8) for (const k in x.skills) skillUp(x, k, 0.05); return `${P(c.a).name} mengajarkan semua yang diketahuinya${t ? `, termasuk mimpinya soal ${t.name.toLowerCase()}` : ''}.`; }],
+      ['Dengarkan kisahnya', 'Warga rukun dan saling memaafkan', (c, v) => { S.stats.stories++; cheer(v, 0.15); addMod(v, 'ribut', 0.5, 8); P(c.a).happy = 1; return `Semalaman ${P(c.a).name} bercerita. Dua keluarga yang lama bermusuhan pulang bergandengan.`; }]] },
+  { id: 'gua', w: 2, on() { const v = anyV(4); return v ? { vil: v.id } : null; },
+    q: (c, v) => ['🕳️ Mulut gua', `Hujan membuka mulut gua di dekat ${v.name}. Dari dalamnya berembus udara hangat.`],
+    o: [['Masuk dan jelajahi', 'Siapa tahu ada sesuatu di sana', (c, v) => { const x = top1(grown(v), y => y.traits.bra + S.rnd() * 0.4), n = x ? x.name : 'Seorang warga'; if (x && S.rnd() < 0.3) { hurt(x, 'terperosok di dalam gua'); return `${n} terperosok dan baru ditemukan keesokan harinya, terluka tetapi hidup.`; } const t = pushTech(0.3, x); return `${n} keluar membawa batu berkilau${t ? ` dan gagasan tentang ${t.name.toLowerCase()}` : ''}.`; }],
+      ['Jadikan tempat berlindung', 'Aman dari badai dan musim dingin', (c, v) => { addMod(v, 'sakit', 0.78, 12); for (const x of homes(v)) if (x.shelter < 1) x.shelter = 1; return 'Alas daun digelar dan api kecil dijaga di mulut gua.'; }],
+      ['Biarkan gelap', 'Rumah bagi yang lain', (c, v) => { v.game = 1; addMod(v, 'pangan', 1.08, 10); return 'Kelelawar keluar setiap senja dan hewan buruan tetap ramai di sekitarnya.'; }]] },
+  { id: 'pasar', w: 4, on() { const a = liveVils(8); if (a.length < 2) return null; const v = pick(a), w = pick(a.filter(x => x !== v)); return { vil: v.id, w: w.id }; },
+    q: (c, v) => ['🐪 Tamu dari jauh', `Rombongan dari ${S.villages[c.w].name} tiba di ${v.name} membawa kulit, garam, dan cerita aneh.`],
+    o: [['Buka pasar bersama', 'Kedua desa lebih makmur', (c, v) => { for (const x of [v, S.villages[c.w]]) { addMod(x, 'pangan', 1.12, 8); addMod(x, 'ribut', 0.8, 8); } later(3, 'penyakittamu', c); return 'Setiap bulan purnama kedua desa bertemu dan bertukar barang.'; }],
+      ['Tukar pengetahuan', 'Dua cara berpikir bertemu', (c, v) => { const t = pushTech(0.28); return `Mereka duduk melingkar dan saling memperlihatkan alat${t ? `. Kini ${t.name.toLowerCase()} terasa lebih dekat` : ''}.`; }],
+      ['Tutup gerbang', 'Aman dari penyakit, dicurigai tetangga', (c, v) => { addMod(v, 'sakit', 0.7, 6); addMod(v, 'ribut', 1.2, 4); return 'Rombongan itu berbalik tanpa menoleh.'; }]] },
+  { id: 'serigala', w: 3, on() { const v = anyV(4); return v ? { vil: v.id } : null; },
+    q: (c, v) => ['🐺 Mata di kegelapan', `Tiga malam berturut-turut lolongan terdengar makin dekat ke ${v.name}. Anak-anak tak berani tidur.`],
+    o: [['Buru sarangnya', 'Ancaman hilang, pemburu bisa terluka', (c, v) => { const x = top1(grown(v), y => y.traits.bra); let n = 0; for (const a of S.animals) if (a.alive && a.sp === 'serigala' && n < 4) { a.alive = false; n++; } if (x && S.rnd() < 0.35) hurt(x, 'digigit serigala'); giveFood(v, 4); return `${x ? x.name + ' memimpin perburuan' : 'Warga berburu bersama'} sampai lolongan itu berhenti.`; }],
+      ['Sisihkan makanan', 'Mahal, tetapi bisa jadi persahabatan', (c, v) => { giveFood(v, -3); later(2, 'sahabat', c); return 'Setiap malam sepotong daging ditaruh di tepi hutan.'; }],
+      ['Berjaga bergiliran', 'Aman, tetapi semua lelah', (c, v) => { cheer(v, -0.08); addMod(v, 'pangan', 0.95, 1); addMod(v, 'ribut', 0.7, 3); return 'Giliran jaga membuat tetangga yang jarang bicara menjadi akrab.'; }]] },
+  { id: 'lampu', w: 5, on() { const v = anyV(15); return v && has('listrik') ? { vil: v.id } : null; },
+    q: (c, v) => ['🌃 Malam tanpa gelap', `Listrik membuat ${v.name} tak pernah tidur. Bintang mulai sulit dilihat.`],
+    o: [['Nyalakan sepanjang malam', 'Banyak karya, kurang istirahat', (c, v) => { addMod(null, 'ilmu', 1.25, 8); addMod(v, 'sakit', 1.2, 8); return 'Perpustakaan dan bengkel buka sampai fajar.'; }],
+      ['Padamkan tengah malam', 'Tidur nyenyak, langit berbintang', (c, v) => { addMod(v, 'sakit', 0.78, 12); cheer(v, 0.2); return 'Saat lampu padam, seluruh kota keluar rumah untuk melihat bintang.'; }]] },
 ];
+function pasangan() { // dua orang lajang yang bisa saling jatuh cinta
+  const a = S.alive.filter(h => h.alive && !h.partner && ageY(h) >= 18 && ageY(h) < 38), f = a.filter(h => h.sex === 'P'); if (!f.length) return null;
+  const w = pick(f), m = a.filter(h => h.sex === 'L' && related(w, h) === 0 && Math.abs(ageY(h) - ageY(w)) < 12); return m.length ? [w, pick(m)] : null;
+}
 const CHOICE = Object.fromEntries(CHOICES.map(c => [c.id, c]));
 function lead(v, id) { const o = S.byId.get(v.leader), h = S.byId.get(id); if (o) o.leader = false; if (h && h.alive) { v.leader = id; h.leader = true; h.respect += 12; } }
 
 // ===== akibat yang datang bertahun-tahun kemudian =====
 const LATER = {
+  kering(c, v) { v.fish = 0.4; addMod(v, 'pangan', 0.85, 2); return `mata air di ${v.name} mengering karena diperas terus. Ladang kembali menunggu hujan.`; },
+  tunggu(c, v) { const a = P(c.a), b = P(c.b); if (!a.alive || !b.alive) return `${a.alive ? a.name : b.name} masih menyimpan janji yang tak sempat ditepati.`; if (a.partner || b.partner || S.rnd() < 0.25) return `${a.name} dan ${b.name} akhirnya menempuh jalan masing-masing.`; marry(b, a); addMod(v, 'ribut', 0.7, 5); return `${a.name} dan ${b.name} tetap setia, dan kini kedua keluarga merestui pernikahan mereka.`; },
+  penyakittamu(c, v) { if (S.rnd() < 0.4) { addMod(v, 'sakit', 1.5, 0.5); return `pasar membawa penyakit asing ke ${v.name}. Banyak yang demam, lalu pulih.`; } const t = pushTech(0.15); giveFood(v, 5); return `pasar di ${v.name} makin ramai${t ? `, dan obrolan pedagang memancing gagasan tentang ${t.name.toLowerCase()}` : ''}.`; },
+  sahabat(c, v) { if (S.rnd() < 0.65) { addMod(v, 'pangan', 1.15, 12); addMod(v, 'ribut', 0.85, 6); return `seekor serigala muda ikut pulang bersama anak-anak ${v.name}. Sejak itu ia menjaga desa.`; } mulFood(v, 0.75); return `kawanan serigala jadi terbiasa dan mengacak-acak persediaan ${v.name}.`; },
   banjir(c, v) { mulFood(v, 0.5); for (const h of homes(v)) h.shelter = Math.max(0, h.shelter - 1); return 'danau meluap dan menghanyutkan persediaan. Mereka belajar menaruh makanan di tempat tinggi.'; },
   buas(c, v) { const h = pick(folk(v)); if (ageY(h) > 5) hurt(h, 'dikejar serigala'); pushTech(0.3); return `serigala dari hutan mengejar ${h.name}. Ia selamat, dan kini semua ingin punya senjata.`; },
   jinak(c, v) { if (c.k === 'anak serigala') { addMod(v, 'pangan', 1.2, 10); return `anak serigala itu tumbuh menjadi penjaga setia ${v.name} dan ikut berburu.`; } const k = c.k === 'anak kuda' ? 'kuda' : 'kambing'; v.herd[k] += 4; return `${c.k} itu dewasa dan membawa kawanannya. ${v.name} kini punya ternak.`; },
@@ -228,10 +277,11 @@ function openChoice() {
   const G = S.guard, ok = [];
   for (const d of CHOICES) { if (G.recent.includes(d.id) || (d.once && G.used['p_' + d.id])) continue; const c = d.on(); if (c) ok.push([d, c]); }
   if (!ok.length) return false;
-  let r = S.rnd() * ok.reduce((s, x) => s + x[0].w, 0), k = ok[0]; for (const x of ok) { r -= x[0].w; if (r <= 0) { k = x; break; } }
+  const wt = x => x[0].w / (1 + (+G.used['p_' + x[0].id] || 0) * 0.6); // kisah yang sudah sering muncul makin jarang
+  let r = S.rnd() * ok.reduce((s, x) => s + wt(x), 0), k = ok[0]; for (const x of ok) { r -= wt(x); if (r <= 0) { k = x; break; } }
   const [d, c] = k, v = S.villages[c.vil]; c.n = G.hist.length ? G.hist[G.hist.length - 1].n + 1 : 1;
   S.choice = { id: d.id, c, left: 45, len: 45 };
-  G.used['p_' + d.id] = 1; G.recent.push(d.id); if (G.recent.length > 5) G.recent.shift();
+  G.used['p_' + d.id] = (+G.used['p_' + d.id] || 0) + 1; G.recent.push(d.id); if (G.recent.length > 5) G.recent.shift();
   S.autoF = Math.min(S.autoF, DAY);
   S.focus = { t: 'pilihan', x: v.x, y: v.y, id: c.a || 0, text: d.q(c, v)[0], n: (S.focus ? S.focus.n : 0) + 1 };
   return true;
@@ -258,6 +308,7 @@ function unpackWorld(o) {
   initSim(o.seed); const base = S;
   S = { ...base, ...o, rnd: mulberry32((Math.random() * 2 ** 31) | 0), fx: [], logQueue: [], floraDirty: true, over: false, endReason: '', paused: true, lag: false, choice: null };
   S.guard.next = Math.max(S.guard.next, S.real + 15); S.pT = Math.min(S.pT, S.real);
+  if (o.over) S.stats.popHist.pop(); // titik penutup grafik dari akhir sebelumnya
   if (S.fav && !S.fav.end) favRefresh();
   modsApply(); updateAvailTechs();
 }

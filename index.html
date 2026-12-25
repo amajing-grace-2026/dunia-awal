@@ -158,6 +158,10 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
 #gl[hidden]{display:none}
 #cv{position:relative}
 .ov{z-index:2}
+#kartuImg{display:block;max-width:100%;max-height:62vh;margin:10px auto;border-radius:10px;background:var(--panel2);aspect-ratio:4/5}
+.btn:disabled{opacity:.45;cursor:default}
+.ov.tr{flex-wrap:wrap-reverse;max-height:calc(100% - 145px)}
+.ov .chip.aktif{border-color:var(--acc2)}
 #btnDir.aktif{background:var(--acc2);color:#1a1405;border-color:var(--acc2)}
 #dirCap{max-width:min(320px,60vw)}
 #banner{position:absolute;z-index:3;left:50%;top:14px;display:flex;align-items:center;gap:12px;max-width:calc(100% - 150px);padding:10px 20px 10px 14px;border-radius:14px;background:rgba(12,18,14,.88);border:1px solid var(--acc2);opacity:0;transform:translate(-50%,-18px);transition:opacity .35s,transform .45s cubic-bezier(.2,1.3,.4,1);pointer-events:none}
@@ -182,6 +186,15 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
 #next small{color:var(--mute);font-size:11px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:900px){#next{width:170px}#next div:nth-of-type(n+3){display:none}#banner{top:auto;bottom:112px;max-width:calc(100% - 24px);width:max-content}#banner b{font-size:16px}#banner.besar b{font-size:19px}}
 @media (prefers-reduced-motion:reduce){#banner{transition:opacity .2s;transform:translate(-50%,0)}}
+/* HP: bagian atas dibuat ringkas supaya dunianya terlihat lebih luas */
+@media (max-width:900px){
+  header{gap:6px 10px;padding:7px 10px}
+  .brand{font-size:15px}.brand small{display:none}
+  .clock{min-width:0;margin-left:auto;text-align:right}.clock b{font-size:14px}
+  .speeds{flex-wrap:nowrap;overflow-x:auto;width:100%;scrollbar-width:none}.speeds::-webkit-scrollbar{display:none}.speeds button{flex:0 0 auto;min-height:40px}
+  .ctrl{width:100%;font-size:13px}.ctrl .btn{white-space:nowrap;padding:8px 9px;min-height:38px;flex:1 0 auto}.timer{font-size:14px;padding:7px 8px;white-space:nowrap}
+  .card{padding:18px 16px}.card h1{font-size:21px}
+}
 </style>
 </head>
 <body>
@@ -193,7 +206,7 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
     <button class="btn" id="btnPause">▶ Jalankan</button>
     <div class="timer" id="timer" title="Sisa waktu simulasi (waktu nyata)">15:00</div>
     <button class="btn" id="btnInf" title="Jalankan terus tanpa batas waktu">♾️ Tanpa batas</button>
-    <button class="btn" id="btnEnd" title="Akhiri sekarang dan lihat ringkasan">⏹</button>
+    <button class="btn" id="btnEnd" title="Akhiri sekarang dan lihat ringkasan" aria-label="Akhiri dan lihat ringkasan">⏹</button>
   </div>
 </header>
 <main>
@@ -201,7 +214,7 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
     <canvas id="gl"></canvas>
     <canvas id="cv"></canvas>
     <div id="banner" role="status" aria-live="polite"></div>
-    <div id="next"></div>
+    <div id="next" role="button" tabindex="0"></div>
     <div class="ov tl">
       <div class="chip" id="wx">☀️ cerah · 14°C</div>
       <div class="chip" id="dirCap" hidden></div>
@@ -209,11 +222,13 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
       <div class="chip" id="lagChip" hidden><span class="lag">⚠ Perangkat kewalahan — waktu sedikit melambat</span></div>
     </div>
     <div class="ov tr">
-      <button class="chip aktif" id="btnDir" title="Kamera otomatis: menyorot peristiwa penting" aria-pressed="true">🎬</button>
-      <button class="chip" id="zin" title="Perbesar">＋</button>
-      <button class="chip" id="zout" title="Perkecil">－</button>
-      <button class="chip" id="zreset" title="Lihat seluruh dunia">🌐</button>
-      <button class="chip" id="lbl" title="Tampilkan / sembunyikan nama">🏷️</button>
+      <button class="chip aktif" id="btnDir" title="Kamera otomatis: menyorot peristiwa penting" aria-label="Kamera otomatis" aria-pressed="true">🎬</button>
+      <button class="chip" id="zin" title="Perbesar" aria-label="Perbesar">＋</button>
+      <button class="chip" id="zout" title="Perkecil" aria-label="Perkecil">－</button>
+      <button class="chip" id="zreset" title="Lihat seluruh dunia" aria-label="Lihat seluruh dunia">🌐</button>
+      <button class="chip aktif" id="lbl" title="Tampilkan / sembunyikan nama" aria-label="Tampilkan nama" aria-pressed="true">🏷️</button>
+      <button class="chip aktif" id="btnSuara" aria-label="Suara" aria-pressed="true">🔊</button>
+      <button class="chip" id="btnKartu" title="Buat kartu bergambar duniamu untuk dibagikan" aria-label="Buat kartu untuk dibagikan">📸</button>
     </div>
     <div id="putar" role="group" aria-label="Arah kamera">
       <button data-k="KeyR" title="Kamera lebih tinggi (R)" aria-label="Kamera lebih tinggi">▲</button>
@@ -285,25 +300,28 @@ footer img{height:16px;vertical-align:middle;margin-left:4px}
     <p>Mereka punya perasaan, pikiran, kebutuhan, keinginan, dan kreativitas. Mereka akan mencari makan, membuat & memperbaiki alat, menemukan hal baru, jatuh cinta, punya anak — dan keturunannya akan melanjutkan kisah itu. Mereka juga bisa sakit, celaka, menua, dan wafat.</p>
     <p>Kamu adalah <b>Penjaga Dunia</b>. Turunkan hujan, kirim ilham, sembuhkan yang sakit, dan ambil <b>keputusan sulit</b> yang akibatnya terasa sampai bertahun-tahun kemudian. Waktu melaju saat sepi dan melambat sendiri saat ada peristiwa. Selesaikan <b>misi</b>, ikuti satu <b>keluarga</b> turun-temurun, dan isi <b>Buku Dunia</b>. Duniamu tersimpan otomatis di perangkat ini.</p>
     <div id="lanjut" hidden></div>
-    <p style="color:var(--mute);font-size:12.5px">Tips: gulir/pinch untuk zoom, seret untuk geser, klik kanan + seret (atau putar dua jari) untuk mengubah arah dan sudut kamera, klik seseorang untuk membaca isi hatinya. Setiap dunia unik; nomor yang sama memberi peta yang sama, tetapi kisahnya bisa berbeda: <label>seed <input id="seedIn" type="number" min="0" max="2147483647" inputmode="numeric" style="width:130px;font:inherit;color:inherit;background:#0c120f;border:1px solid var(--line);border-radius:6px;padding:3px 7px"></label>.</p>
+    <p style="color:var(--mute);font-size:12.5px">Tips: gulir/pinch untuk zoom, seret untuk geser, klik kanan + seret (atau putar dua jari) untuk mengubah arah dan sudut kamera, klik seseorang untuk membaca isi hatinya. Tekan M untuk mematikan atau menyalakan suara. Setiap dunia unik; nomor yang sama memberi peta yang sama, tetapi kisahnya bisa berbeda: <label>seed <input id="seedIn" type="number" min="0" max="2147483647" inputmode="numeric" style="width:130px;font:inherit;color:inherit;background:#0c120f;border:1px solid var(--line);border-radius:6px;padding:3px 7px"></label>.</p>
     <div class="actions"><button class="btn primary" id="btnStart">▶ Mulai Simulasi</button><button class="btn" id="btnReseed">🎲 Dunia lain</button><button class="btn" id="btnBuku">📖 Buku Dunia</button></div>
   </div>
 </div>
 <div class="modal" id="pulangModal" hidden><div class="card" id="pulangCard" style="max-width:520px"></div></div>
 <div class="modal" id="bukuModal" role="dialog" aria-label="Buku Dunia" hidden><div class="card" id="bukuCard"></div></div>
 <div class="modal" id="endModal" hidden><div class="card" id="endCard"></div></div>
+<div class="modal" id="kartuModal" role="dialog" aria-label="Kartu dunia" hidden><div class="card" style="max-width:520px"><div class="bh"><h1>📸 Kartu duniamu</h1><button class="btn" id="kartuX">✕ Tutup</button></div><img id="kartuImg" alt="Gambar duniamu beserta tahun, penduduk, dan penemuannya"><div class="actions"><button class="btn primary" id="kartuBagi" hidden>📤 Bagikan</button><button class="btn" id="kartuUnduh">⬇️ Unduh gambar</button></div></div></div>
 
-<script src="js/data.js?v=11"></script>
-<script src="js/world.js?v=11"></script>
-<script src="js/sim.js?v=11"></script>
-<script src="js/penjaga.js?v=11"></script>
-<script src="js/tujuan.js?v=11"></script>
-<script src="js/atlas.js?v=11"></script>
-<script src="js/gl.js?v=11"></script>
-<script src="js/render.js?v=11"></script>
-<script src="js/ui-penjaga.js?v=11"></script>
-<script src="js/ui-tujuan.js?v=11"></script>
-<script src="js/ui.js?v=11"></script>
+<script src="js/data.js?v=12"></script>
+<script src="js/world.js?v=12"></script>
+<script src="js/sim.js?v=12"></script>
+<script src="js/penjaga.js?v=12"></script>
+<script src="js/tujuan.js?v=12"></script>
+<script src="js/atlas.js?v=12"></script>
+<script src="js/gl.js?v=12"></script>
+<script src="js/render.js?v=12"></script>
+<script src="js/ui-penjaga.js?v=12"></script>
+<script src="js/ui-tujuan.js?v=12"></script>
+<script src="js/suara.js?v=12"></script>
+<script src="js/kartu.js?v=12"></script>
+<script src="js/ui.js?v=12"></script>
 <!-- Amajing Portal: catat waktu main, rekor, koin. Hanya aktif di situs yang punya folder portal. -->
 <script>window.AMJ_GAME='dunia';if(location.protocol.indexOf('http')===0&&location.pathname.split('/').length>2)(function(d){var s=d.createElement('script');s.async=true;s.src='../5bip-xdq3-ghj1/sdk.js?h='+Math.floor(Date.now()/864e5);d.head.appendChild(s)})(document)</script>
 </body>

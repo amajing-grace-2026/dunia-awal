@@ -18,6 +18,8 @@ function setTab(k) {
 el('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.t); });
 el('next').addEventListener('click', () => { setTab('tujuan'); if (innerWidth <= 900) document.querySelector('aside').scrollIntoView({ behavior: 'smooth' }); });
 
+el('next').addEventListener('keydown', e => { if (e.code === 'Enter') el('next').click(); });
+
 function goTo(o, id) { dirSet(false); cam.follow = id || 0; if (cam.zoom < 3) cam.zoom = 3; const p = aimAt(o.x, o.y, 10); cam.x = p[0]; cam.y = p[1]; if (innerWidth <= 900) el('stage').scrollIntoView({ behavior: 'smooth' }); }
 function watch(id) { const h = S.byId.get(id); if (!h) return; UI.selected = id; UI.selAnimal = null; UI.selVillage = null; updateInspector(); if (h.alive) goTo(h, id); }
 

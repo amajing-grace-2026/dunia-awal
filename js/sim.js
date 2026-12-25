@@ -149,7 +149,8 @@ function advance(realDt) {
   if (S.paused || S.over) return;
   if (S.choice) { choiceWait(realDt); return; } // dunia menunggu keputusan pemain
   S.real += realDt;
-  guardReal(realDt); if (S.auto) autoStep(realDt);
+  guardReal(realDt); if (S.choice) return; // keputusan baru saja muncul: dunia langsung menunggu
+  if (S.auto) autoStep(realDt);
   const q = S.auto || fast() ? 0.15 : 1; // saat waktu melaju, hanya kisah yang berarti yang ditulis
   S.budget = Math.min(5, S.budget + realDt * 2.2 * q);
   S.impBudget = Math.min(10, S.impBudget + realDt * 5 * q);
@@ -223,7 +224,11 @@ function yearEnd() {
    }
    S.stats.yearAgg = { born: 0, died: 0, causes: {}, from: y + 1 };
   }
-  // rasa hormat & pemimpin
+  // ladang desa yang ditinggalkan kembali menjadi padang; bekas kebakaran lama dilupakan
+  for (const v of S.villages) if (!v.alive && v.fieldSpots.length) { v.fieldSpots.length = Math.floor(v.fieldSpots.length * 0.6); S.floraDirty = true; }
+  if (S.burns) S.burns = S.burns.filter(b => S.day - b.day < 3 * YEAR_DAYS);
+  // rasa hormat & pemimpin (pemimpin yang wafat atau pindah desa melepas jabatannya)
+  for (const v of S.villages) { const ld = S.byId.get(v.leader); if (ld && (!v.alive || !ld.alive || ld.vil !== v.id)) { v.leader = 0; ld.leader = false; } }
   for (const v of S.villages) if (v.alive && (v.pop >= 25 || has('hukum'))) electLeader(v);
   jobYear();
   // peristiwa tahunan
@@ -754,7 +759,9 @@ function cutTrees(x, y, n) {
 
 function familyName(hh) {
   const ad = hh.members.map(id => S.byId.get(id)).filter(m => m && m.alive && ageY(m) >= 16);
-  return ad.length ? ad.map(m => m.name).slice(0, 2).join(' & ') : 'kecil';
+  if (ad.length) return ad.map(m => m.name).slice(0, 2).join(' & ');
+  const a = hh.members.map(id => S.byId.get(id)).filter(m => m && m.alive).sort((x, y) => x.born - y.born)[0];
+  return a ? a.name : 'tetangga';
 }
 
 function eatDay() {
@@ -774,7 +781,8 @@ function eatDay() {
     const rich = list.filter(x => x.food > x.needCache * 8).sort((a, b) => b.food - a.food);
     for (const hh of list) {
       if (hh.food >= hh.needCache || !rich.length) continue;
-      const donor = rich[0]; if (donor === hh) continue;
+      while (rich.length && rich[0].food <= rich[0].needCache * 8) rich.shift(); // yang sudah banyak memberi digantikan keluarga lain
+      const donor = rich[0]; if (!donor || donor === hh) continue;
       const give = Math.min(hh.needCache * 3, donor.food - donor.needCache * 6);
       if (give > 0) {
         donor.food -= give; hh.food += give;
@@ -829,11 +837,16 @@ function marry(m, w) {
   const hh = makeHousehold(v, sp.x, sp.y);
   for (const p of [m, w]) {
     const old = S.households.get(p.hh);
-    if (old) { old.members = old.members.filter(id => id !== p.id); if (!old.members.length) S.households.delete(old.id); }
+    if (old) {
+      old.members = old.members.filter(id => id !== p.id);
+      const rest = old.members.map(id => S.byId.get(id)).filter(k => k && k.alive);
+      if (rest.length && !rest.some(k => ageY(k) >= 14)) { for (const k of rest) { k.hh = hh.id; k.vil = v.id; hh.members.push(k.id); } old.members = []; } // adik-adik yang diasuhnya ikut serta
+      if (!old.members.length) S.households.delete(old.id);
+    }
     p.hh = hh.id; p.vil = v.id; hh.members.push(p.id);
   }
   // bawa anak (pernikahan kedua)
-  for (const p of [m, w]) for (const kid of p.kids) { const k = S.byId.get(kid); if (k && k.alive && !k.partner && ageY(k) < 14) { const o = S.households.get(k.hh); if (o) { o.members = o.members.filter(i => i !== k.id); if (!o.members.length) S.households.delete(o.id); } k.hh = hh.id; k.vil = v.id; hh.members.push(k.id); } }
+  for (const p of [m, w]) for (const kid of p.kids) { const k = S.byId.get(kid); if (k && k.alive && !k.partner && ageY(k) < 14 && k.hh !== hh.id) { const o = S.households.get(k.hh); if (o) { o.members = o.members.filter(i => i !== k.id); if (!o.members.length) S.households.delete(o.id); } k.hh = hh.id; k.vil = v.id; hh.members.push(k.id); } }
   hh.shelter = has('berteduh') ? 0 : 0; hh.food = 4;
   const sib = related(m, w) === 1;
   const imp = notable(m) || notable(w) || popCount() < 30 ? 3 : 2;
@@ -980,8 +993,8 @@ function migrate(v) {
 function conflictDay() {
   if (popCount() < 12) return;
   if (S.rnd() > 0.02) return;
-  const a = pick(S.alive); if (ageY(a) < 16 || a.traits.agg < 0.45 || S.rnd() > vmod(S.villages[a.vil], 'ribut')) return;
-  const pool = S.alive.filter(b => b !== a && b.vil === a.vil && ageY(b) >= 16 && b.sex === 'L');
+  const a = pick(S.alive); if (!a.alive || ageY(a) < 16 || a.traits.agg < 0.45 || S.rnd() > vmod(S.villages[a.vil], 'ribut')) return;
+  const pool = S.alive.filter(b => b !== a && b.alive && b.vil === a.vil && ageY(b) >= 16 && b.sex === 'L');
   if (!pool.length) return;
   const b = pick(pool);
   const hh = S.households.get(a.hh), scarce = hh && hh.food < 2;
@@ -993,6 +1006,7 @@ function conflictDay() {
   }
   if (S.rnd() < 0.08 * a.traits.agg) {
     die(b, 'tikai', `tewas dalam perkelahian dengan ${a.name} (${reason})`);
+    if (b.alive) return; // ternyata selamat
     a.grief = 0.8; a.griefFor = b.name; a.respect -= 5;
     first('bunuh', `Pembunuhan pertama: ${a.name} membunuh ${b.name}`);
   } else log('sosial', `😠 ${a.name} dan ${b.name} bertengkar karena ${reason}, lalu berdamai keesokan harinya.`, 1);

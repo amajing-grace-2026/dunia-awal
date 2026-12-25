@@ -286,7 +286,7 @@ function renderFrame(cv, g, realDt) {
 }
 
 function villageLinks() {
-  const vs = S.villages.filter(v => v.alive), key = vs.map(v => v.id).join(',');
+  const vs = S.villages.filter(v => v.alive), key = S.seed + ':' + vs.map(v => v.id + '@' + (v.x | 0)).join(','); // dunia baru punya jalan sendiri
   if (VIS.linkKey === key) return VIS.links;
   const links = [], seen = new Set();
   for (const a of vs) {

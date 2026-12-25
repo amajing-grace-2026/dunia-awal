@@ -20,7 +20,8 @@ const WATAK = {
 };
 const CH_OPT = { rumah: ['rajin', 'berani', 'damai'], bintang: ['ilmu', 'riang'], anakhewan: ['damai', 'rajin', 'alam'], dingin: ['rajin', 'rajin', 'riang'], lapar: ['berani', 'rajin', 'berani'],
   maling: ['damai', 'rajin', 'berani'], coba: ['ilmu', 'ilmu', 'damai'], wabah: ['rajin', 'damai'], hutan: ['rajin', 'alam'], pemimpin: ['berani', 'damai'], ujung: ['berani', 'damai'],
-  anak: ['ilmu', 'riang'], panen: ['riang', 'damai', 'ilmu'], dua: ['damai', 'damai', 'berani'], asap: ['rajin', 'alam', 'ilmu'] };
+  anak: ['ilmu', 'riang'], panen: ['riang', 'damai', 'ilmu'], dua: ['damai', 'damai', 'berani'], asap: ['rajin', 'alam', 'ilmu'],
+  mataair: ['damai', 'rajin', 'ilmu'], cinta: ['riang', 'damai'], lomba: ['berani', 'riang', 'ilmu'], wasiat: ['ilmu', 'damai'], gua: ['berani', 'rajin', 'alam'], pasar: ['rajin', 'ilmu', 'berani'], serigala: ['berani', 'alam', 'rajin'], lampu: ['ilmu', 'alam'] };
 const CH_POW = { hujan: 'alam', subur: 'rajin', sembuh: 'damai', ilham: 'ilmu', kasih: 'riang', badai: 'berani' };
 const CH_BASE = { damai: 0.75, berani: 0.62, ilmu: 0.72, riang: 0.67, rajin: 0.62 }; // sifat bawaan Adam & Hawa
 const CH_NEED = 3;

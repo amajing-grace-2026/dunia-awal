@@ -18,11 +18,11 @@ function showWorld() {
   buildTerrain();
   camReset(); dirReset(); DIR.seen = S.focus ? S.focus.n : 0;
   UI.selected = 0; UI.selAnimal = null; UI.selVillage = null;
-  NOTE.length = 0; TAB.count = null; if (S.fav && !S.fav.end) favRefresh(); setTab(TAB.on);
+  NOTE.length = 0; TAB.count = null; KUASA.h = null; pickPower(null); if (S.fav && !S.fav.end) favRefresh(); setTab(TAB.on);
   $('log').innerHTML = ''; if (S.story.length) { S.logQueue = S.story.concat(S.logQueue); S.story = []; UI.old = true; }
   $('seedIn').value = seed;
   $('techT').textContent = TECHS.length;
-  renderSpeeds(); updateSide(true); flushLog(); UI.old = false;
+  renderSpeeds(); updateSide(); flushLog(); UI.old = false;
 }
 
 // ===== kecepatan =====
@@ -67,13 +67,15 @@ $('zin').onclick = () => { dirSet(false); zoomAt(1.5); };
 $('zout').onclick = () => { dirSet(false); zoomAt(1 / 1.5); };
 $('btnDir').onclick = () => dirSet(!DIR.on);
 $('zreset').onclick = () => { dirSet(false); camReset(); };
-$('lbl').onclick = () => { UI.labels = !UI.labels; };
-document.querySelectorAll('.filt').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.filt').forEach(x => x.classList.toggle('on', x === b));
+$('lbl').onclick = () => { UI.labels = !UI.labels; $('lbl').classList.toggle('aktif', UI.labels); $('lbl').setAttribute('aria-pressed', UI.labels); };
+document.querySelectorAll('.story-head .filt').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.story-head .filt').forEach(x => x.classList.toggle('on', x === b));
   UI.filter = b.dataset.f; applyFilter();
 });
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'KeyM' && !e.repeat) { sndSet(!SND.on); return; }
+  if (!$('kartuModal').hidden) { if (e.code === 'Escape') closeCard(); return; }
   if (!$('bukuModal').hidden) { if (e.code === 'Escape') closeBook(); return; }
   if (!$('startModal').hidden) { if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); ($('lanjut').hidden ? $('btnStart') : $('btnLanjut')).click(); } return; }
   if (!$('endModal').hidden) { if (e.code === 'Escape') $('endModal').hidden = true; return; }
@@ -92,6 +94,7 @@ function resize() {
   cv.width = Math.max(200, r.width * dpr); cv.height = Math.max(200, r.height * dpr);
 }
 window.addEventListener('resize', resize);
+if (window.ResizeObserver) new ResizeObserver(() => { const r = cv.getBoundingClientRect(), d = pxr(); if (Math.abs(r.width * d - cv.width) > 1 || Math.abs(r.height * d - cv.height) > 1) resize(); }).observe(cv); // panggung bisa berubah tinggi tanpa jendela berubah
 function panCam(dx, dy) { cam.x += dx; cam.y += dy; const d = Math.hypot(cam.x, cam.y); if (d > 1200) { cam.x *= 1200 / d; cam.y *= 1200 / d; } }
 // geser sejauh piksel layar
 function panPx(dx, dy) { dirSet(false); cam.follow = 0; const v = VIS.view, X = -dx / v.sc, Y = -dy / v.sy; panCam(X * CAMV.c + Y * CAMV.s, -X * CAMV.s + Y * CAMV.c); setView(cv.width, cv.height); }
@@ -169,7 +172,7 @@ function flushLog() {
   const box = $('log'), atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   const frag = document.createDocumentFragment();
   for (const e of S.logQueue) {
-    S.story.push(e); if (!UI.old) if (e.type === 'temu' || e.type === 'era' || (e.type === 'mati' && /^🕯️ (Adam|Hawa) wafat/.test(e.text))) banner(e);
+    S.story.push(e); if (!UI.old) sfx(e.type === 'alam' && e.imp < 3 ? '' : e.type); if (!UI.old) if (e.type === 'temu' || e.type === 'era' || (e.type === 'mati' && /^🕯️ (Adam|Hawa) wafat/.test(e.text))) banner(e);
     const d = document.createElement('div');
     d.className = `le t-${e.type} imp${e.imp}`; d.dataset.type = e.type; d.dataset.imp = e.imp;
     d.innerHTML = `<time>${stampTxt(e)}</time><div></div>`; d.lastChild.textContent = e.text;
@@ -196,7 +199,7 @@ function applyFilter() {
 const HTML = {};
 function setH(id, h) { if (HTML[id] !== h) { HTML[id] = h; $(id).innerHTML = h; } } // hanya sentuh DOM bila berubah
 const WX_ICON = { cerah: '☀️', berawan: '⛅', hujan: '🌧️', badai: '⛈️', salju: '🌨️', 'badai salju': '🌬️' };
-function updateSide(force) {
+function updateSide() {
   const p = S.alive, men = p.filter(h => h.sex === 'L').length, kids = p.filter(h => ageY(h) < 15).length;
   const st = [
     ['Populasi', p.length], ['Pria / Wanita', `${men} / ${p.length - men}`], ['Anak-anak', kids],
@@ -206,7 +209,7 @@ function updateSide(force) {
   setH('stats', st.map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join(''));
   $('era').textContent = '🏛️ ' + currentEra().name;
   $('techN').textContent = S.tech.size;
-  if (force || $('techs').childElementCount !== S.techLog.length) $('techs').innerHTML = S.techLog.length ? S.techLog.map(t => `<span title="Ditemukan ${t.who}, tahun ${yearOf(t.day)}">${t.icon} ${t.name}</span>`).join('') : '<span style="opacity:.6">Belum ada…</span>';
+  setH('techs', S.techLog.length ? S.techLog.map(t => `<span title="Ditemukan ${t.who}, tahun ${yearOf(t.day)}">${t.icon} ${t.name}</span>`).join('') : '<span style="opacity:.6">Belum ada…</span>');
   const rs = Object.entries(S.research || {}).filter(([id]) => !S.tech.has(id)).map(([id, r]) => [TECH[id], r.p / techCost(TECH[id]) / r.need, r]).sort((a, b) => b[1] - a[1]).slice(0, 4);
   setH('research', rs.length ? rs.map(([t, f, r]) => { const ld = S.byId.get(r.lead); return `<div class="rs">${t.icon} ${t.name} <span style="color:var(--mute)">· ${Math.floor((S.day - r.start) / YEAR_DAYS)} th${ld ? ' · ' + ld.name : ''}</span>${bar(Math.min(0.99, f), '#b48cff')}</div>`; }).join('') : '<span style="opacity:.6">Belum ada…</span>');
   const jc = Object.entries(S.jobCount || {}).sort((a, b) => b[1] - a[1]);
@@ -248,7 +251,7 @@ function updateInspector() {
     const v = UI.selVillage, hhs = [...S.households.values()].filter(h => h.vil === v.id);
     const food = hhs.reduce((s, h) => s + h.food, 0), ld = S.byId.get(v.leader);
     const herd = Object.entries(v.herd).filter(([, n]) => n > 0).map(([k, n]) => `${DOMESTIC[k]} ${n}`).join(' ') || '—';
-    el.innerHTML = `<div class="nm">🏘️ ${v.name}</div>${v.watak ? `<div class="row">Watak <b>${WATAK[v.watak].icon} ${WATAK[v.watak].name}</b></div><div class="thought">${WATAK[v.watak].desc}</div>` : '<div class="row">Watak <b>belum terbentuk</b></div>'}<div class="row">Didirikan <b>tahun ${yearOf(v.founded)}</b></div><div class="row">Penduduk <b>${v.pop}</b></div><div class="row">Keluarga <b>${hhs.length}</b></div><div class="row">Pemimpin <b>${ld ? nameLink(ld.id) : '—'}</b></div><div class="row">Cadangan makanan <b>${Math.round(food)} porsi</b></div><div class="row">Ladang <b>${v.fieldSpots.length} petak</b></div><div class="row">Ternak <b>${herd}</b></div>Ketersediaan buah liar${bar(v.forage)}Hewan buruan${bar(v.game, '#e0a85a')}Ikan${bar(v.fish, '#6bb7e0')}${v.epidemic ? '<div class="row" style="color:var(--warn)">☣️ Sedang dilanda wabah</div>' : ''}`;
+    el.innerHTML = `<div class="nm">🏘️ ${v.name}</div>${v.alive ? '' : '<div class="row" style="color:var(--warn)">🏚️ Desa ini sudah ditinggalkan</div>'}${v.watak ? `<div class="row">Watak <b>${WATAK[v.watak].icon} ${WATAK[v.watak].name}</b></div><div class="thought">${WATAK[v.watak].desc}</div>` : '<div class="row">Watak <b>belum terbentuk</b></div>'}<div class="row">Didirikan <b>tahun ${yearOf(v.founded)}</b></div><div class="row">Penduduk <b>${v.pop}</b></div><div class="row">Keluarga <b>${hhs.length}</b></div><div class="row">Pemimpin <b>${ld ? nameLink(ld.id) : '—'}</b></div><div class="row">Cadangan makanan <b>${Math.round(food)} porsi</b></div><div class="row">Ladang <b>${v.fieldSpots.length} petak</b></div><div class="row">Ternak <b>${herd}</b></div>Ketersediaan buah liar${bar(v.forage)}Hewan buruan${bar(v.game, '#e0a85a')}Ikan${bar(v.fish, '#6bb7e0')}${v.epidemic ? '<div class="row" style="color:var(--warn)">☣️ Sedang dilanda wabah</div>' : ''}`;
     return;
   }
   const h = S.byId.get(UI.selected);
@@ -350,7 +353,7 @@ function frame(t) {
   if (cv.width < 10) resize();
   dirStep(dt); holdStep(dt); bannerStep(dt);
   renderFrame(cv, g, S.paused ? dt * 0.3 : dt);
-  flushLog(); guardUI(dt); goalUI(dt);
+  flushLog(); guardUI(dt); goalUI(dt); soundUI(dt);
   const left = S.unlimited ? S.real : Math.max(0, MAX_REAL_SECONDS - S.real);
   $('timer').textContent = `${S.unlimited ? '∞ ' : ''}${String(Math.floor(left / 60)).padStart(2, '0')}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
   $('timer').classList.toggle('low', !S.unlimited && left < 60);
@@ -376,7 +379,7 @@ function descendantsOf(id) {
   return n;
 }
 function showSummary(reason) {
-  const years = (S.day / YEAR_DAYS).toFixed(1), st = S.stats, pop = popCount();
+  const years = (S.day / YEAR_DAYS).toFixed(1).replace('.', ','), st = S.stats, pop = popCount();
   const adam = S.humans[0], hawa = S.humans[1];
   const dead = S.humans.filter(h => !h.alive);
   const avgLife = dead.length ? dead.reduce((s, h) => s + (h.died - h.born) / YEAR_DAYS, 0) / dead.length : 0;
@@ -425,7 +428,7 @@ function showSummary(reason) {
       <div>
         <h2>Penyebab kematian</h2>
         ${causes.map(([k, n]) => `<div class="cbar"><span>${CAUSES[k]}</span><i style="width:${Math.max(4, n / cmax * 180)}px"></i>${n}</div>`).join('') || '<p>Belum ada yang wafat.</p>'}
-        <p style="font-size:12.5px;color:var(--mute)">Rata-rata usia saat wafat (semua umur, termasuk bayi): ${avgLife.toFixed(1)} tahun.</p>
+        <p style="font-size:12.5px;color:var(--mute)">Rata-rata usia saat wafat (semua umur, termasuk bayi): ${avgLife.toFixed(1).replace('.', ',')} tahun.</p>
         <h2>Bencana & wabah (${st.disasters.length})</h2>
         <ul class="tl">${st.disasters.slice(-8).map(d => `<li><time>Th ${yearOf(d.day)}</time>${d.text}</li>`).join('') || '<li>Tidak ada bencana besar.</li>'}</ul>
       </div>
@@ -444,6 +447,7 @@ function showSummary(reason) {
     <div class="actions">
       ${reason !== 'punah' ? '<button class="btn primary" id="sGo">♾️ Lanjutkan dunia ini</button>' : ''}
       <button class="btn${reason === 'punah' ? ' primary' : ''}" id="sNew">🌍 Mulai dunia baru</button>
+      <button class="btn" id="sCard">📸 Bagikan duniaku</button>
       <button class="btn" id="sLook">👀 Lihat dunia terakhir</button>
       <button class="btn" id="sDl">⬇️ Unduh ringkasan (.txt)</button>
     </div>`;
@@ -451,6 +455,7 @@ function showSummary(reason) {
   drawSumChart();
   if ($('sGo')) $('sGo').onclick = resumeWorld;
   $('sNew').onclick = () => { $('endModal').hidden = true; boot((Math.random() * 1e9) | 0); startScreen(); };
+  $('sCard').onclick = openCard;
   $('sLook').onclick = () => { $('endModal').hidden = true; };
   $('sDl').onclick = () => {
     const txt = $('endCard').innerText.replace(/\n{3,}/g, '\n\n');
@@ -461,7 +466,7 @@ function narrative({ years, pop, era, adam, hawa, avgAdult }) {
   const st = S.stats, first = S.techLog[0], last = S.techLog[S.techLog.length - 1];
   let s = `Selama ${years} tahun, dunia kecil ini berkembang dari dua manusia — Adam dan Hawa — menjadi ${pop > 0 ? pop + ' jiwa yang tersebar di ' + S.villages.filter(v => v.alive).length + ' desa' : 'sebuah kisah yang berakhir dengan kepunahan'}. `;
   s += `Sebanyak ${st.born} bayi lahir dalam ${st.maxGen} generasi. `;
-  if (first) s += `Penemuan pertama adalah ${first.name} oleh ${first.who}, ${last && last !== first ? 'dan yang terakhir ' + last.name + ' oleh ' + last.who + ' pada tahun ke-' + yearOf(last.day) : ''}. `;
+  if (first) s += `Penemuan pertama adalah ${first.name} oleh ${first.who}${last && last !== first ? ', dan yang terakhir ' + last.name + ' oleh ' + last.who + ' pada tahun ke-' + yearOf(last.day) : ''}. `;
   s += `Pada akhir simulasi, umat manusia berada di ${era.name}. `;
   if (st.causes.lapar > st.deaths * 0.2) s += 'Kelaparan menjadi tantangan terbesar mereka. ';
   else if ((st.causes.penyakit || 0) + (st.causes.bayi || 0) > st.deaths * 0.35) s += 'Penyakit, terutama pada bayi, menjadi musuh terbesar. ';

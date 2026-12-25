@@ -26,32 +26,32 @@ window.addEventListener('pagehide', () => saveNow());
 const ago = ms => { const m = ms / 6e4; return m < 2 ? 'baru saja' : m < 90 ? `${Math.round(m)} menit lalu` : m < 2880 ? `${Math.round(m / 60)} jam lalu` : `${Math.round(m / 1440)} hari lalu`; };
 // layar awal: tawarkan dunia yang tersimpan
 async function startScreen() {
-  SAVE.on = false; el('startModal').hidden = false;
-  const s = SAVE.had = await DB.get(), box = el('lanjut');
+  SAVE.on = false; el('startModal').hidden = false; el('btnStart').disabled = true; // tunggu sampai simpanan lama terbaca
+  const s = SAVE.had = await DB.get(), box = el('lanjut'); el('btnStart').disabled = false;
   box.hidden = !s; el('btnStart').textContent = s ? '🌱 Mulai dunia baru' : '▶ Mulai Simulasi'; el('btnStart').classList.toggle('primary', !s);
   if (s) box.innerHTML = `<div><b>Duniamu menunggu</b><span>Tahun ${s.info.tahun} · ${s.info.pop} jiwa · ${s.info.era} · disimpan ${ago(Date.now() - s.at)}</span></div><button class="btn primary" id="btnLanjut">▶ Lanjutkan dunia</button>`;
   if (s) el('btnLanjut').onclick = () => continueWorld(s);
 }
 function begin() { SAVE.on = true; SAVE.t = 20; el('startModal').hidden = true; S.paused = false; $('btnPause').textContent = '⏸ Jeda'; }
 function startNew() {
+  if (S.over) boot((Math.random() * 1e9) | 0);
   if (SAVE.had && !confirm(`Dunia lamamu (tahun ${SAVE.had.info.tahun}, ${SAVE.had.info.pop} jiwa) akan digantikan dunia baru. Lanjut?`)) return;
   SAVE.had = null; begin(); setTimeout(saveNow, 3000);
 }
 async function continueWorld(s) {
-  const btn = el('btnLanjut'); btn.disabled = true;
-  try { unpackWorld(s.dunia); showWorld(); } catch (e) { console.warn(e); btn.disabled = false; alert('Dunia tersimpan tidak bisa dibuka. Kamu masih bisa memulai dunia baru.'); return; }
+  const btn = el('btnLanjut'), lain = ['btnStart', 'btnReseed', 'seedIn', 'btnBuku'], kunci = q => { btn.disabled = q; for (const k of lain) el(k).disabled = q; }; kunci(true);
+  try { unpackWorld(s.dunia); showWorld(); } catch (e) { console.warn(e); kunci(false); boot((Math.random() * 1e9) | 0); alert('Dunia tersimpan tidak bisa dibuka. Kamu masih bisa memulai dunia baru.'); return; }
   const Y = awayYears(Date.now() - s.at), a = awaySnap(); let i = 0;
   if (Y) { // dunia berputar selama pemain pergi, dikerjakan sedikit-sedikit agar layar tidak macet
-    S.paused = false;
     for (const N = Y * YEAR_DAYS; i < N && !S.over && popCount() > a.pop * 0.6;) {
       const t = performance.now(); while (performance.now() - t < 30 && i < N && !S.over) { dailyTick(); i++; }
       S.simTime = S.day * DAY + 1; btn.textContent = `Dunia berputar… ${Math.round(i / N * 100)}%`; await new Promise(r => setTimeout(r, 0));
     }
-    S.paused = true; S.fx.length = 0; S.logQueue.length = 0; NOTE.length = 0; S.guard.energy = 100; S.floraDirty = true;
+    S.fx.length = 0; S.logQueue.length = 0; NOTE.length = 0; S.guard.energy = 100; S.floraDirty = true;
     for (const h of S.alive) { const hh = S.households.get(h.hh); if (hh) { h.x = hh.x; h.y = hh.y + 7; } }
-    if (S.over) return;
+    if (S.over) { kunci(false); SAVE.had = null; el('startModal').hidden = true; return; }
   }
-  el('startModal').hidden = true; SAVE.on = true;
+  kunci(false); el('startModal').hidden = true; SAVE.on = true;
   if (!i) { begin(); return; }
   const y = Math.max(1, Math.round(i / YEAR_DAYS));
   el('pulangCard').innerHTML = `<h1>🌙 Selama kamu pergi…</h1><p>${y} tahun berlalu di duniamu. Kini tahun ${yearOf(S.day)}.</p><ul>${awayReport(a).map(x => `<li>${x}</li>`).join('')}</ul><p>⚡ Tenagamu sebagai Penjaga sudah penuh.</p><div class="actions"><button class="btn primary" id="btnPulang">▶ Lihat duniaku</button></div>`;
@@ -81,6 +81,7 @@ function castAt(px, py) {
 
 // ---- pilihan ----
 let shown = null;
+const jejakKey = () => { const h = S.guard.hist, e = h[h.length - 1]; return (e ? e.n : 0) + ':' + S.later.length; };
 function guardUI(dt) {
   const G = S.guard;
   if (SAVE.on && !S.paused) { SAVE.t -= dt; if (SAVE.t <= 0) { SAVE.t = 25; saveNow(); } }
@@ -99,7 +100,7 @@ function guardUI(dt) {
     }
   }
   if (c) box.querySelector('u').style.width = Math.max(0, c.left / c.len * 100) + '%';
-  if (KUASA.h !== G.hist.length + ':' + S.later.length) { KUASA.h = G.hist.length + ':' + S.later.length; el('jejak').innerHTML = jejakHTML(G.hist.slice(-5).reverse()); }
+  if (KUASA.h !== jejakKey()) { KUASA.h = jejakKey(); el('jejak').innerHTML = jejakHTML(G.hist.slice(-5).reverse()); }
 }
 const jejakHTML = a => a.length ? a.map(h => `<div class="jj"><time>Th ${yearOf(h.day)}</time> <b>${h.q}</b><br>${h.auto ? '👥' : '⚖️'} ${h.pick}. ${h.res}${h.after ? `<em>↪️ ${h.after}</em>` : ''}</div>`).join('') : '<span style="opacity:.6">Belum ada. Keputusan pertama datang sebentar lagi.</span>';
 el('pilihan').addEventListener('click', e => { const b = e.target.closest('button'); if (b && S.choice && !S.paused) answer(+b.dataset.i); });
