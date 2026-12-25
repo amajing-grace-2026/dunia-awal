@@ -1,0 +1,19 @@
+{
+  "name": "Dunia Awal",
+  "short_name": "Dunia Awal",
+  "description": "Simulasi dunia kecil: dampingi Adam dan Hawa beserta keturunannya, dari api pertama sampai zaman modern.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f1512",
+  "theme_color": "#14231a",
+  "lang": "id",
+  "icons": [
+    { "src": "brand/ikon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "brand/ikon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "brand/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "brand/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
